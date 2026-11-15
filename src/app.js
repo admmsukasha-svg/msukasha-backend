@@ -20,12 +20,19 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
+// Keep known production website origins enabled even when CORS_ORIGINS is set,
+// while allowing deployments to add other explicitly trusted origins.
 const DEFAULT_ORIGINS = [
   'https://msukasha.com', 'https://www.msukasha.com',
+  'https://msukasha.vercel.app',
   'https://sellermsukasha.com', 'https://www.sellermsukasha.com'
 ];
-const origins = (process.env.CORS_ORIGINS || DEFAULT_ORIGINS.join(',')).split(',').map((s) => s.trim()).filter(Boolean);
-if (process.env.NODE_ENV !== 'production') origins.push('http://localhost:3000', 'http://127.0.0.1:3000', 'http://127.0.0.1:5500', 'http://localhost:5500');
+const configuredOrigins = (process.env.CORS_ORIGINS || '')
+  .split(',').map((s) => s.trim()).filter(Boolean);
+const origins = [...new Set([...DEFAULT_ORIGINS, ...configuredOrigins])];
+if (process.env.NODE_ENV !== 'production') {
+  origins.push('http://localhost:3000', 'http://127.0.0.1:3000', 'http://127.0.0.1:5500', 'http://localhost:5500');
+}
 
 app.use(cors({
   origin: (origin, cb) => cb(null, !origin || origins.includes(origin)),
