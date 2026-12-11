@@ -47,7 +47,11 @@ placeholders. Prices are always read on the server, never from the browser.
 | Messages | POST `/api/messages`, GET `/api/messages/:conversationId` |
 | Forms | POST `/api/contact`, `/api/job-application`, `/api/verification`, `/api/partner`, `/api/book-call` |
 | Business ads | POST/GET `/api/business-ads`, GET `/active`, `/my`, `/:id`, PUT/DELETE `/:id`, POST `/:id/payment`, `/:id/impression`, `/:id/click` |
-| Admin | GET `/api/admin/business-ads`, PATCH `.../:id/approve`, `.../:id/reject`, `.../:id/payment`, PUT `.../:id`, plus `/ads`, `/submissions`, `/users` |
+| Admin | GET `/api/admin/business-ads`, PATCH `.../:id/approve`, `.../:id/reject`, `.../:id/payment`, PUT `.../:id`, plus `/products`, `/products/:id/approve`, `/products/:id/reject`, `/ads`, `/submissions`, `/users` |
+
+### Product review
+
+New seller listings are saved as `pending` and are excluded from public product and store listings until an admin approves them. Sellers can edit or hide their own listings; changes to product details send an approved listing back for review. Existing products retain their approved state.
 
 ## 6. Ad flow
 

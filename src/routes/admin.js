@@ -1,6 +1,7 @@
 const express = require('express');
 const BusinessAd = require('../models/BusinessAd');
 const Ad = require('../models/Ad');
+const Product = require('../models/Product');
 const Submission = require('../models/Submission');
 const User = require('../models/User');
 const { PACKAGES } = require('../config/packages');
@@ -122,6 +123,31 @@ router.put('/business-ads/:id', asyncHandler(async (req, res) => {
 }));
 
 /* ---------------- C2C classified ads ---------------- */
+
+// GET /api/admin/products?moderationStatus=pending
+router.get('/products', asyncHandler(async (req, res) => {
+  const q = {};
+  const status = String(req.query.moderationStatus || '');
+  if (status === 'approved') q.moderationStatus = { $in: ['approved', null] };
+  else if (['pending', 'rejected'].includes(status)) q.moderationStatus = status;
+  const products = await Product.find(q).sort({ createdAt: -1 }).limit(500)
+    .populate('seller', 'name email companyName city');
+  res.json({ products });
+}));
+
+['approve', 'reject'].forEach((action) => {
+  router.patch(`/products/:id/${action}`, asyncHandler(async (req, res) => {
+    if (!isObjectId(req.params.id)) throw new HttpError(404, 'Product not found.');
+    const product = await Product.findById(req.params.id);
+    if (!product) throw new HttpError(404, 'Product not found.');
+    product.moderationStatus = action === 'approve' ? 'approved' : 'rejected';
+    product.moderationNote = action === 'reject'
+      ? cleanText(req.body && req.body.reason, 500)
+      : '';
+    await product.save();
+    res.json({ product });
+  }));
+});
 
 router.get('/ads', asyncHandler(async (req, res) => {
   const q = ['pending', 'approved', 'rejected'].includes(req.query.status) ? { status: req.query.status } : {};

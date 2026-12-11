@@ -3,7 +3,7 @@ const Product = require('../models/Product');
 const User = require('../models/User');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const {
-  asyncHandler, HttpError, cleanText, cleanImage, escapeRegex, clampInt, isObjectId
+  asyncHandler, HttpError, cleanText, cleanUrl, cleanImage, escapeRegex, clampInt, isObjectId
 } = require('../utils/helpers');
 
 const router = express.Router();
@@ -45,6 +45,10 @@ function buildProduct(b, partial) {
   }
   if (b.short !== undefined) out.short = cleanText(b.short, 100);
   if (b.description !== undefined) out.description = cleanText(b.description, 5000);
+  if (b.brand !== undefined) out.brand = cleanText(b.brand, 120);
+  if (b.originCountry !== undefined) out.originCountry = cleanText(b.originCountry, 80);
+  if (b.sourceUrl !== undefined) out.sourceUrl = cleanUrl(b.sourceUrl);
+  if (b.videoUrl !== undefined) out.videoUrl = cleanUrl(b.videoUrl);
   if (b.type !== undefined) {
     if (!['b2b', 'c2c'].includes(b.type)) throw new HttpError(400, 'Type must be b2b or c2c.');
     out.type = b.type;
@@ -81,7 +85,7 @@ async function ownedProduct(req) {
 
 // GET /api/products   (public)
 router.get('/', asyncHandler(async (req, res) => {
-  const q = { status: 'active' };
+  const q = { status: 'active', moderationStatus: { $in: ['approved', null] } };
   const f = req.query;
   if (['b2b', 'c2c'].includes(f.type)) q.type = f.type;
   if (f.cat) q.cat = String(f.cat).slice(0, 50);
@@ -128,7 +132,11 @@ router.get('/store/:sellerId', asyncHandler(async (req, res) => {
   }).select('name companyName city profile.about');
   if (!seller) throw new HttpError(404, 'Store not found.');
 
-  const products = await Product.find({ seller: seller._id, status: 'active' })
+  const products = await Product.find({
+    seller: seller._id,
+    status: 'active',
+    moderationStatus: { $in: ['approved', null] }
+  })
     .sort({ createdAt: -1 })
     .limit(500);
   res.json({
@@ -167,6 +175,10 @@ router.put('/:id/image', requireAuth, requireRole('seller', 'admin'),
     product.uploadedImage = req.body;
     product.uploadedImageType = contentType;
     product.hasUploadedImage = true;
+    if (req.user.role !== 'admin') {
+      product.moderationStatus = 'pending';
+      product.moderationNote = '';
+    }
     await product.save();
     res.json({ product: publicProduct(product) });
   }));
@@ -174,7 +186,11 @@ router.put('/:id/image', requireAuth, requireRole('seller', 'admin'),
 // GET /api/products/:id
 router.get('/:id', asyncHandler(async (req, res) => {
   if (!isObjectId(req.params.id)) throw new HttpError(404, 'Product not found.');
-  const product = await Product.findOne({ _id: req.params.id, status: 'active' })
+  const product = await Product.findOne({
+    _id: req.params.id,
+    status: 'active',
+    moderationStatus: { $in: ['approved', null] }
+  })
     .populate('seller', 'name companyName city');
   if (!product) throw new HttpError(404, 'Product not found.');
   const result = publicProduct(product);
@@ -184,7 +200,11 @@ router.get('/:id', asyncHandler(async (req, res) => {
 
 // POST /api/products   (seller)
 router.post('/', requireAuth, requireRole('seller', 'admin'), asyncHandler(async (req, res) => {
-  const product = await Product.create({ ...buildProduct(req.body || {}, false), seller: req.user._id });
+  const product = await Product.create({
+    ...buildProduct(req.body || {}, false),
+    seller: req.user._id,
+    moderationStatus: req.user.role === 'admin' ? 'approved' : 'pending'
+  });
   res.status(201).json({ product });
 }));
 
@@ -192,12 +212,18 @@ router.post('/', requireAuth, requireRole('seller', 'admin'), asyncHandler(async
 router.put('/:id', requireAuth, requireRole('seller', 'admin'), asyncHandler(async (req, res) => {
   const product = await ownedProduct(req);
   const input = buildProduct(req.body || {}, true);
+  const changesListing = ['name', 'short', 'description', 'type', 'cat', 'brand', 'originCountry', 'sourceUrl', 'videoUrl', 'price', 'unit', 'moq', 'location', 'img', 'fallback', 'images']
+    .some((key) => Object.prototype.hasOwnProperty.call(input, key));
   if (input.img && product.hasUploadedImage) {
     product.hasUploadedImage = false;
     product.uploadedImage = undefined;
     product.uploadedImageType = undefined;
   }
   product.set(input);
+  if (changesListing && req.user.role !== 'admin') {
+    product.moderationStatus = 'pending';
+    product.moderationNote = '';
+  }
   await product.save();
   res.json({ product });
 }));
