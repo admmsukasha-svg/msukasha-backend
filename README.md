@@ -38,7 +38,7 @@ placeholders. Prices are always read on the server, never from the browser.
 
 | Area | Endpoints |
 |---|---|
-| Auth | POST `/api/register`, POST `/api/login`, GET/PUT `/api/profile`, PUT `/api/password` |
+| Auth | POST `/api/register`, POST `/api/login`, GET `/api/google-client-id`, POST `/api/auth/google`, GET/PUT `/api/profile`, PUT `/api/password` |
 | Cart / Wishlist | POST `/api/cart/sync`, GET `/api/cart/:uid`, same for `/api/wishlist` |
 | Products | GET/POST `/api/products`, GET `/api/products/my`, GET/PUT/DELETE `/api/products/:id` |
 | C2C ads | POST/GET `/api/ads`, GET `/api/ads/my` |

@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler, HttpError, cleanText, isEmail } = require('../utils/helpers');
@@ -12,6 +13,49 @@ function signToken(user) {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d'
   });
 }
+
+// POST /api/auth/google
+router.post('/auth/google', asyncHandler(async (req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId) throw new HttpError(503, 'Google login is not configured.');
+  const idToken = typeof (req.body && req.body.idToken) === 'string' ? req.body.idToken : '';
+  if (!idToken) throw new HttpError(400, 'Google credential is required.');
+
+  const client = new OAuth2Client(clientId);
+  const ticket = await client.verifyIdToken({ idToken, audience: clientId });
+  const payload = ticket.getPayload();
+  if (!payload || !payload.email || payload.email_verified !== true) {
+    throw new HttpError(401, 'Google account could not be verified.');
+  }
+
+  const email = cleanText(payload.email, 254).toLowerCase();
+  let user = await User.findOne({ $or: [{ googleId: payload.sub }, { email }] }).select('+googleId');
+  if (!user) {
+    const name = cleanText(payload.name, 120) || email;
+    const nameParts = name.split(/\s+/);
+    user = await User.create({
+      name,
+      firstName: nameParts.shift() || '',
+      lastName: nameParts.join(' ') || '',
+      email,
+      googleId: payload.sub,
+      role: 'buyer',
+      accountType: 'buyer'
+    });
+  } else if (!user.googleId) {
+    user.googleId = payload.sub;
+    await user.save();
+  }
+  if (!user.isActive) throw new HttpError(403, 'This account is disabled.');
+
+  res.json({ token: signToken(user), user });
+}));
+
+// GET /api/google-client-id
+router.get('/google-client-id', (req, res) => {
+  if (!process.env.GOOGLE_CLIENT_ID) return res.status(503).json({ error: 'Google login is not configured.' });
+  res.json({ clientId: process.env.GOOGLE_CLIENT_ID });
+});
 
 // POST /api/register
 router.post('/register', asyncHandler(async (req, res) => {
@@ -51,7 +95,7 @@ router.post('/login', asyncHandler(async (req, res) => {
   const password = typeof (req.body && req.body.password) === 'string' ? req.body.password : '';
 
   const user = await User.findOne({ email }).select('+passwordHash');
-  const ok = user && user.isActive && (await bcrypt.compare(password, user.passwordHash));
+  const ok = user && user.isActive && user.passwordHash && (await bcrypt.compare(password, user.passwordHash));
   if (!ok) throw new HttpError(401, 'Incorrect email or password.');
 
   res.json({ token: signToken(user), user });
