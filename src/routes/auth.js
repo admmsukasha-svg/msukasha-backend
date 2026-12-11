@@ -14,10 +14,15 @@ function signToken(user) {
   });
 }
 
+const DEFAULT_GOOGLE_CLIENT_ID = '515834025571-hemdpaus1vhp4vokvtiqm3bp7dq72u49.apps.googleusercontent.com';
+
+function googleClientId() {
+  return process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
+}
+
 // POST /api/auth/google
 router.post('/auth/google', asyncHandler(async (req, res) => {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  if (!clientId) throw new HttpError(503, 'Google login is not configured.');
+  const clientId = googleClientId();
   const idToken = typeof (req.body && req.body.idToken) === 'string' ? req.body.idToken : '';
   if (!idToken) throw new HttpError(400, 'Google credential is required.');
 
@@ -53,8 +58,7 @@ router.post('/auth/google', asyncHandler(async (req, res) => {
 
 // GET /api/google-client-id
 router.get('/google-client-id', (req, res) => {
-  if (!process.env.GOOGLE_CLIENT_ID) return res.status(503).json({ error: 'Google login is not configured.' });
-  res.json({ clientId: process.env.GOOGLE_CLIENT_ID });
+  res.json({ clientId: googleClientId() });
 });
 
 // POST /api/register
