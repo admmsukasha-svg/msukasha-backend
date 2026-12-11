@@ -28,6 +28,18 @@ function facebookAppSecret() {
   return process.env.FACEBOOK_APP_SECRET || '';
 }
 
+function xClientId() {
+  return process.env.X_CLIENT_ID || '';
+}
+
+function xClientSecret() {
+  return process.env.X_CLIENT_SECRET || '';
+}
+
+function xRedirectUri() {
+  return process.env.X_REDIRECT_URI || '';
+}
+
 // POST /api/auth/google
 router.post('/auth/google', asyncHandler(async (req, res) => {
   const clientId = googleClientId();
@@ -130,6 +142,105 @@ router.post('/auth/facebook', asyncHandler(async (req, res) => {
   if (!user.isActive) throw new HttpError(403, 'This account is disabled.');
 
   res.json({ token: signToken(user), user });
+}));
+
+// GET /api/x-client-id
+router.get('/x-client-id', (req, res) => {
+  res.json({ clientId: xClientId(), redirectUri: xRedirectUri() });
+});
+
+// POST /api/auth/x
+router.post('/auth/x', asyncHandler(async (req, res) => {
+  const { code, codeVerifier, redirectUri } = req.body || {};
+  const clientId = xClientId();
+  const configuredRedirectUri = xRedirectUri();
+  if (!clientId || !configuredRedirectUri) throw new HttpError(503, 'X login is not configured.');
+  if (typeof code !== 'string' || !code || typeof codeVerifier !== 'string' || !codeVerifier) {
+    throw new HttpError(400, 'X authorization code and verifier are required.');
+  }
+  if (redirectUri !== configuredRedirectUri) throw new HttpError(400, 'X redirect URI did not match the configured callback.');
+
+  const tokenParams = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: configuredRedirectUri,
+    code_verifier: codeVerifier
+  });
+  const tokenHeaders = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  if (xClientSecret()) {
+    tokenHeaders.Authorization = `Basic ${Buffer.from(`${clientId}:${xClientSecret()}`).toString('base64')}`;
+  } else {
+    tokenParams.set('client_id', clientId);
+  }
+
+  const tokenResponse = await fetch('https://api.x.com/2/oauth2/token', {
+    method: 'POST',
+    headers: tokenHeaders,
+    body: tokenParams
+  });
+  const tokenData = await tokenResponse.json();
+  if (!tokenResponse.ok || !tokenData.access_token) {
+    throw new HttpError(401, 'X authorization could not be completed. Please try signing in again.');
+  }
+
+  const profileResponse = await fetch('https://api.x.com/2/users/me?user.fields=name,username', {
+    headers: { Authorization: `Bearer ${tokenData.access_token}` }
+  });
+  const profileData = await profileResponse.json();
+  const profile = profileData && profileData.data;
+  if (!profileResponse.ok || !profile || !profile.id) {
+    throw new HttpError(401, 'X profile could not be verified.');
+  }
+
+  const xId = String(profile.id);
+  const user = await User.findOne({ xId }).select('+xId');
+  if (user) {
+    if (!user.isActive) throw new HttpError(403, 'This account is disabled.');
+    return res.json({ token: signToken(user), user });
+  }
+
+  const registrationToken = jwt.sign({
+    purpose: 'x-registration',
+    xId,
+    name: cleanText(profile.name, 120),
+    username: cleanText(profile.username, 60)
+  }, process.env.JWT_SECRET, { expiresIn: '10m' });
+  res.json({ requiresEmail: true, registrationToken });
+}));
+
+// POST /api/auth/x/register
+router.post('/auth/x/register', asyncHandler(async (req, res) => {
+  const registrationToken = typeof (req.body && req.body.registrationToken) === 'string'
+    ? req.body.registrationToken : '';
+  const email = cleanText(req.body && req.body.email, 254).toLowerCase();
+  if (!registrationToken) throw new HttpError(400, 'X registration token is required.');
+  if (!isEmail(email)) throw new HttpError(400, 'A valid email address is required.');
+
+  let claims;
+  try {
+    claims = jwt.verify(registrationToken, process.env.JWT_SECRET);
+  } catch (_) {
+    throw new HttpError(401, 'X sign-in expired. Please start again.');
+  }
+  if (!claims || claims.purpose !== 'x-registration' || !claims.xId) {
+    throw new HttpError(401, 'X registration could not be verified.');
+  }
+  if (await User.exists({ email })) {
+    throw new HttpError(409, 'This email is already registered. Sign in with that account instead.');
+  }
+
+  const name = cleanText(claims.name, 120) || cleanText(claims.username, 60) || email;
+  const nameParts = name.split(/\s+/);
+  const user = await User.create({
+    name,
+    firstName: nameParts.shift() || '',
+    lastName: nameParts.join(' ') || '',
+    email,
+    xId: String(claims.xId),
+    role: 'buyer',
+    accountType: 'buyer'
+  });
+  res.status(201).json({ token: signToken(user), user });
 }));
 
 // POST /api/register

@@ -30,6 +30,15 @@ In Meta for Developers, enable Facebook Login for the app and allow these domain
 Set `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET` as environment variables in Vercel.
 Do not commit the app secret to the repository.
 
+## X Login setup
+
+Enable OAuth 2.0 user authentication in the X Developer Portal. Set the callback URL
+to `https://www.msukasha.com/Pages/login.html`, then configure `X_CLIENT_ID` and
+`X_REDIRECT_URI` in Vercel. Set `X_CLIENT_SECRET` only for a confidential client;
+the login flow uses authorization code with PKCE (S256). Grant the `users.read`
+scope. New X users are asked for an email address; X does not verify that email for
+the application.
+
 ## 3. Make yourself admin
 
 Register on the website first, then:
@@ -49,7 +58,7 @@ placeholders. Prices are always read on the server, never from the browser.
 
 | Area | Endpoints |
 |---|---|
-| Auth | POST `/api/register`, POST `/api/login`, GET `/api/google-client-id`, POST `/api/auth/google`, GET `/api/facebook-app-id`, POST `/api/auth/facebook`, GET/PUT `/api/profile`, PUT `/api/password` |
+| Auth | POST `/api/register`, POST `/api/login`, GET `/api/google-client-id`, POST `/api/auth/google`, GET `/api/facebook-app-id`, POST `/api/auth/facebook`, GET `/api/x-client-id`, POST `/api/auth/x`, POST `/api/auth/x/register`, GET/PUT `/api/profile`, PUT `/api/password` |
 | Cart / Wishlist | POST `/api/cart/sync`, GET `/api/cart/:uid`, same for `/api/wishlist` |
 | Products | GET/POST `/api/products`, GET `/api/products/my`, GET/PUT/DELETE `/api/products/:id` |
 | C2C ads | POST/GET `/api/ads`, GET `/api/ads/my` |
