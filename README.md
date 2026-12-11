@@ -19,6 +19,17 @@ npm run dev               # http://localhost:5000/api/health
 5. Deploy, then open `https://YOUR-PROJECT.vercel.app/api/health`.
 6. In `api.js` the API base URL must be this Vercel URL (or set `window.MSUKASHA_API_BASE`).
 
+## Facebook Login setup
+
+In Meta for Developers, enable Facebook Login for the app and allow these domains:
+
+- `https://msukasha.com`
+- `https://www.msukasha.com`
+- `https://admmsukasha-svg.github.io`
+
+Set `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET` as environment variables in Vercel.
+Do not commit the app secret to the repository.
+
 ## 3. Make yourself admin
 
 Register on the website first, then:
@@ -38,7 +49,7 @@ placeholders. Prices are always read on the server, never from the browser.
 
 | Area | Endpoints |
 |---|---|
-| Auth | POST `/api/register`, POST `/api/login`, GET `/api/google-client-id`, POST `/api/auth/google`, GET/PUT `/api/profile`, PUT `/api/password` |
+| Auth | POST `/api/register`, POST `/api/login`, GET `/api/google-client-id`, POST `/api/auth/google`, GET `/api/facebook-app-id`, POST `/api/auth/facebook`, GET/PUT `/api/profile`, PUT `/api/password` |
 | Cart / Wishlist | POST `/api/cart/sync`, GET `/api/cart/:uid`, same for `/api/wishlist` |
 | Products | GET/POST `/api/products`, GET `/api/products/my`, GET/PUT/DELETE `/api/products/:id` |
 | C2C ads | POST/GET `/api/ads`, GET `/api/ads/my` |

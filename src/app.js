@@ -54,7 +54,7 @@ const limiter = (windowMs, max, message) => rateLimit({
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'msukasha-api' }));
 
 app.use('/api', limiter(15 * 60 * 1000, 600));
-app.use(['/api/login', '/api/register'], limiter(15 * 60 * 1000, 20, 'Too many attempts. Please try again in a few minutes.'));
+app.use(['/api/login', '/api/register', '/api/auth/google', '/api/auth/facebook'], limiter(15 * 60 * 1000, 20, 'Too many attempts. Please try again in a few minutes.'));
 app.post(['/api/contact', '/api/job-application', '/api/verification', '/api/partner', '/api/book-call', '/api/ads'],
   limiter(60 * 60 * 1000, 15));
 app.post('/api/business-ads', limiter(60 * 60 * 1000, 10));

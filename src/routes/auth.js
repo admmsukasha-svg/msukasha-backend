@@ -20,6 +20,14 @@ function googleClientId() {
   return process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
 }
 
+function facebookAppId() {
+  return process.env.FACEBOOK_APP_ID || '';
+}
+
+function facebookAppSecret() {
+  return process.env.FACEBOOK_APP_SECRET || '';
+}
+
 // POST /api/auth/google
 router.post('/auth/google', asyncHandler(async (req, res) => {
   const clientId = googleClientId();
@@ -60,6 +68,69 @@ router.post('/auth/google', asyncHandler(async (req, res) => {
 router.get('/google-client-id', (req, res) => {
   res.json({ clientId: googleClientId() });
 });
+
+// GET /api/facebook-app-id
+router.get('/facebook-app-id', (req, res) => {
+  const appId = facebookAppId();
+  res.json(appId ? { appId } : { appId: null });
+});
+
+// POST /api/auth/facebook
+router.post('/auth/facebook', asyncHandler(async (req, res) => {
+  const accessToken = typeof (req.body && req.body.accessToken) === 'string' ? req.body.accessToken : '';
+  const appId = facebookAppId();
+  const appSecret = facebookAppSecret();
+  if (!accessToken) throw new HttpError(400, 'Facebook access token is required.');
+  if (!appId || !appSecret) throw new HttpError(503, 'Facebook login is not configured.');
+
+  const debugParams = new URLSearchParams({
+    input_token: accessToken,
+    access_token: `${appId}|${appSecret}`
+  });
+  const debugResponse = await fetch(`https://graph.facebook.com/debug_token?${debugParams}`);
+  const debugData = await debugResponse.json();
+  const debug = debugData && debugData.data;
+  if (!debugResponse.ok || !debug || !debug.is_valid || String(debug.app_id) !== appId) {
+    throw new HttpError(401, 'Facebook account could not be verified.');
+  }
+
+  const profileParams = new URLSearchParams({ fields: 'id,name,email', access_token: accessToken });
+  const profileResponse = await fetch(`https://graph.facebook.com/me?${profileParams}`);
+  const profile = await profileResponse.json();
+  if (!profileResponse.ok || !profile || !profile.id) {
+    throw new HttpError(401, 'Facebook profile could not be verified.');
+  }
+  if (String(profile.id) !== String(debug.user_id)) {
+    throw new HttpError(401, 'Facebook profile did not match the access token.');
+  }
+  if (!profile.email) {
+    throw new HttpError(400, 'Facebook did not provide an email address. Add or verify an email on your Facebook account.');
+  }
+
+  const email = cleanText(profile.email, 254).toLowerCase();
+  if (!isEmail(email)) throw new HttpError(400, 'Facebook returned an invalid email address.');
+
+  let user = await User.findOne({ $or: [{ facebookId: profile.id }, { email }] }).select('+facebookId');
+  if (!user) {
+    const name = cleanText(profile.name, 120) || email;
+    const nameParts = name.split(/\s+/);
+    user = await User.create({
+      name,
+      firstName: nameParts.shift() || '',
+      lastName: nameParts.join(' ') || '',
+      email,
+      facebookId: profile.id,
+      role: 'buyer',
+      accountType: 'buyer'
+    });
+  } else if (!user.facebookId) {
+    user.facebookId = profile.id;
+    await user.save();
+  }
+  if (!user.isActive) throw new HttpError(403, 'This account is disabled.');
+
+  res.json({ token: signToken(user), user });
+}));
 
 // POST /api/register
 router.post('/register', asyncHandler(async (req, res) => {

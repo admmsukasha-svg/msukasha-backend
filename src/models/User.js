@@ -8,6 +8,7 @@ const schema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, maxlength: 254 },
   passwordHash: { type: String, default: null, select: false },
   googleId: { type: String, default: null, index: true, select: false },
+  facebookId: { type: String, default: null, index: true, select: false },
   phone: { type: String, default: '', maxlength: 30 },
   city: { type: String, default: '', maxlength: 80 },
   companyName: { type: String, default: '', maxlength: 160 },
@@ -27,7 +28,7 @@ schema.set('toJSON', {
   transform: (doc, ret) => {
     ret.id = String(ret._id);
     ret.uid = ret.id;
-    delete ret._id; delete ret.__v; delete ret.passwordHash; delete ret.googleId;
+    delete ret._id; delete ret.__v; delete ret.passwordHash; delete ret.googleId; delete ret.facebookId;
     return ret;
   }
 });
