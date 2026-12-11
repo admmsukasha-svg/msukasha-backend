@@ -25,7 +25,8 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 const DEFAULT_ORIGINS = [
   'https://msukasha.com', 'https://www.msukasha.com',
   'https://msukasha.vercel.app',
-  'https://sellermsukasha.com', 'https://www.sellermsukasha.com'
+  'https://sellermsukasha.com', 'https://www.sellermsukasha.com',
+  'https://admmsukasha-svg.github.io'
 ];
 const configuredOrigins = (process.env.CORS_ORIGINS || '')
   .split(',').map((s) => s.trim()).filter(Boolean);
