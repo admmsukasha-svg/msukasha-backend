@@ -60,8 +60,17 @@ app.post(['/api/contact', '/api/job-application', '/api/verification', '/api/par
 app.post('/api/business-ads', limiter(60 * 60 * 1000, 10));
 app.post('/api/video-calls', limiter(60 * 60 * 1000, 10));
 
+const databaseIndependentConfigPaths = new Set([
+  '/api/google-client-id',
+  '/api/facebook-app-id',
+  '/api/x-client-id'
+]);
+
 // Connect to MongoDB (cached between serverless calls)
 app.use('/api', async (req, res, next) => {
+  const requestPath = req.originalUrl.split('?')[0];
+  if (req.method === 'GET' && databaseIndependentConfigPaths.has(requestPath)) return next();
+
   try { await connectDB(); next(); }
   catch (err) {
     console.error('Database connection failed:', err.message);
