@@ -14,7 +14,7 @@ npm run dev               # http://localhost:5000/api/health
 
 1. Push this folder to GitHub (the `.env` file is ignored by git).
 2. Vercel -> Add New Project -> import the repo (Framework: Other).
-3. Settings -> Environment Variables: `MONGODB_URI`, `JWT_SECRET`, `CORS_ORIGINS`, `REQUIRE_PAYMENT_FOR_APPROVAL`.
+3. Settings -> Environment Variables: `MONGODB_URI` (or Vercel Atlas integration's `MONGODB_URI_MONGODB_URI`), `JWT_SECRET`, `CORS_ORIGINS`, `REQUIRE_PAYMENT_FOR_APPROVAL`. If both MongoDB variables are set, `MONGODB_URI_MONGODB_URI` takes precedence.
 4. MongoDB Atlas -> Network Access: allow `0.0.0.0/0` (Vercel has no fixed IP).
 5. Deploy, then open `https://YOUR-PROJECT.vercel.app/api/health`.
 6. In `api.js` the API base URL must be this Vercel URL (or set `window.MSUKASHA_API_BASE`).
