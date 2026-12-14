@@ -1,5 +1,7 @@
 const express = require('express');
+const crypto = require('crypto');
 const BusinessAd = require('../models/BusinessAd');
+const AdAnalyticsEvent = require('../models/AdAnalyticsEvent');
 const { PACKAGES } = require('../config/packages');
 const { optionalAuth, requireAuth } = require('../middleware/auth');
 const { sanitizeAdInput } = require('../utils/adFields');
@@ -150,8 +152,36 @@ router.post('/:id/payment', requireAuth, asyncHandler(async (req, res) => {
   router.post(`/:id/${kind}`, asyncHandler(async (req, res) => {
     if (!isObjectId(req.params.id)) throw new HttpError(404, 'Advertisement not found.');
     const field = kind === 'click' ? 'clicks' : 'impressions';
-    await BusinessAd.updateOne(liveQuery({ _id: req.params.id }), { $inc: { [field]: 1 } });
-    res.json({ ok: true });
+    const ad = await BusinessAd.findOne(liveQuery({ _id: req.params.id })).select('_id');
+    if (!ad) throw new HttpError(404, 'Advertisement not found.');
+
+    const sessionKey = crypto.createHash('sha256').update([
+      req.ip || '',
+      req.get('user-agent') || '',
+      req.get('x-session-id') || ''
+    ].join('|')).digest('hex').slice(0, 64);
+    const windowMs = kind === 'impression' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+    const recent = await AdAnalyticsEvent.findOne({
+      ad: ad._id,
+      kind,
+      sessionKey,
+      createdAt: { $gte: new Date(Date.now() - windowMs) }
+    }).select('_id');
+
+    if (!recent) {
+      await Promise.all([
+        AdAnalyticsEvent.create({
+          ad: ad._id,
+          kind,
+          sessionKey,
+          referrer: cleanText(req.get('referer') || '', 500),
+          userAgent: cleanText(req.get('user-agent') || '', 300)
+        }),
+        BusinessAd.updateOne({ _id: ad._id }, { $inc: { [field]: 1 } })
+      ]);
+      return res.json({ ok: true, counted: true });
+    }
+    res.json({ ok: true, counted: false });
   }));
 });
 
