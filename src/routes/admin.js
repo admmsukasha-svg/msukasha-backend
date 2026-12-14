@@ -15,6 +15,14 @@ const {
 const router = express.Router();
 router.use(requireAuth, requireRole('admin'));
 
+function requireOwner(req, res, next) {
+  const ownerEmail = String(process.env.OWNER_EMAIL || 'majid@msukasha.com').trim().toLowerCase();
+  if (String(req.user.email || '').trim().toLowerCase() !== ownerEmail) {
+    return res.status(403).json({ error: 'Ad management is restricted to the site owner.' });
+  }
+  next();
+}
+
 async function findAd(id) {
   if (!isObjectId(id)) throw new HttpError(404, 'Advertisement not found.');
   const ad = await BusinessAd.findById(id);
@@ -24,7 +32,7 @@ async function findAd(id) {
 
 /* ---------------- Business ads (admin_ads.html) ---------------- */
 
-router.get('/business-ads/:id/analytics', asyncHandler(async (req, res) => {
+router.get('/business-ads/:id/analytics', requireOwner, asyncHandler(async (req, res) => {
   const ad = await findAd(req.params.id);
   const days = clampInt(req.query.days, 1, 365, 30);
   const since = new Date(Date.now() - days * 86400000);
@@ -60,7 +68,7 @@ router.get('/business-ads/:id/analytics', asyncHandler(async (req, res) => {
   });
 }));
 
-router.get('/business-ads/:id/documentation', asyncHandler(async (req, res) => {
+router.get('/business-ads/:id/documentation', requireOwner, asyncHandler(async (req, res) => {
   const ad = await findAd(req.params.id);
   const events = await AdAnalyticsEvent.find({ ad: ad._id })
     .sort({ createdAt: -1 }).limit(100).lean();
@@ -116,7 +124,7 @@ router.get('/business-ads/:id/documentation', asyncHandler(async (req, res) => {
 }));
 
 // GET /api/admin/business-ads?status=pending&paymentStatus=...&q=...
-router.get('/business-ads', asyncHandler(async (req, res) => {
+router.get('/business-ads', requireOwner, asyncHandler(async (req, res) => {
   const q = {};
   const now = new Date();
   const status = String(req.query.status || '');
@@ -136,7 +144,7 @@ router.get('/business-ads', asyncHandler(async (req, res) => {
 }));
 
 // PATCH /api/admin/business-ads/:id/approve
-router.patch('/business-ads/:id/approve', asyncHandler(async (req, res) => {
+router.patch('/business-ads/:id/approve', requireOwner, asyncHandler(async (req, res) => {
   const ad = await findAd(req.params.id);
   if (ad.status === 'approved') throw new HttpError(409, 'This advertisement is already approved.');
 
@@ -166,7 +174,7 @@ router.patch('/business-ads/:id/approve', asyncHandler(async (req, res) => {
 }));
 
 // PATCH /api/admin/business-ads/:id/reject
-router.patch('/business-ads/:id/reject', asyncHandler(async (req, res) => {
+router.patch('/business-ads/:id/reject', requireOwner, asyncHandler(async (req, res) => {
   const ad = await findAd(req.params.id);
   ad.status = 'rejected';
   ad.rejectionReason = cleanText(req.body && req.body.reason, 500);
@@ -175,7 +183,7 @@ router.patch('/business-ads/:id/reject', asyncHandler(async (req, res) => {
 }));
 
 // PATCH /api/admin/business-ads/:id/payment   { status: "paid" | "rejected", note }
-router.patch('/business-ads/:id/payment', asyncHandler(async (req, res) => {
+router.patch('/business-ads/:id/payment', requireOwner, asyncHandler(async (req, res) => {
   const ad = await findAd(req.params.id);
   const status = String(req.body && req.body.status || '');
   if (!['paid', 'rejected'].includes(status)) throw new HttpError(400, 'Status must be "paid" or "rejected".');
@@ -186,7 +194,7 @@ router.patch('/business-ads/:id/payment', asyncHandler(async (req, res) => {
 }));
 
 // PUT /api/admin/business-ads/:id   (edit details / status / dates)
-router.put('/business-ads/:id', asyncHandler(async (req, res) => {
+router.put('/business-ads/:id', requireOwner, asyncHandler(async (req, res) => {
   const ad = await findAd(req.params.id);
   const b = req.body || {};
   const update = sanitizeAdInput(b, { partial: true });
