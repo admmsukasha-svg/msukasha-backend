@@ -2,7 +2,7 @@ const { PACKAGES } = require('../config/packages');
 const { HttpError, cleanText, cleanUrl, isEmail } = require('./helpers');
 
 // Whitelists and validates business-ad input. Anything not listed here
-// (status, paymentStatus, clicks, userId, submittedAt ...) is ignored.
+// (status, paymentStatus, userId, submittedAt ...) is ignored.
 function sanitizeAdInput(b, { partial = false } = {}) {
   b = b || {};
   const out = {};

@@ -66,7 +66,7 @@ placeholders. Prices are always read on the server, never from the browser.
 | Seller | GET `/api/seller/stats` |
 | Messages | POST `/api/messages`, GET `/api/messages/:conversationId` |
 | Forms | POST `/api/contact`, `/api/job-application`, `/api/verification`, `/api/partner`, `/api/book-call` |
-| Business ads | POST/GET `/api/business-ads`, GET `/active`, `/my`, `/:id`, PUT/DELETE `/:id`, POST `/:id/payment`, `/:id/impression`, `/:id/click` |
+| Business ads | POST/GET `/api/business-ads`, GET `/active`, `/my`, `/:id`, PUT/DELETE `/:id`, POST `/:id/payment` |
 | Admin | GET `/api/admin/business-ads`, PATCH `.../:id/approve`, `.../:id/reject`, `.../:id/payment`, PUT `.../:id`, plus `/products`, `/products/:id/approve`, `/products/:id/reject`, `/ads`, `/submissions`, `/users` |
 
 ### Product review
@@ -80,43 +80,12 @@ New seller listings are saved as `pending` and are excluded from public product 
 3. Admin checks the bank transfer, then presses Approve in `admin_ads.html` -> ad becomes `approved`, payment `paid`, dates set from the package duration.
 4. Homepage shows only approved ads inside their start/end dates.
 
-## 7. Small frontend changes needed
-
-### advertise.html: pass amount and duration to the payment page
-Inside the `sessionStorage.setItem("msukasha_pending_ad_payment", ...)` object add:
-
-```js
-amount: result.amount,
-duration: result.duration,
-```
-
-Without this the payment page shows "PKR 0".
-
-### main.js: homepage must load ads from the API and escape text
-`renderAdvertisingAds()` currently reads `localStorage`, so approved ads from the database never appear,
-and it puts `ad.title` / `ad.description` straight into `innerHTML`. Replace the start of the function with:
-
-```js
-async function renderAdvertisingAds() {
-  const container = document.getElementById('msukasha-advertising');
-  if (!container || typeof apiGetActiveBusinessAds !== 'function') return;
-  let ads = [];
-  try { ads = await apiGetActiveBusinessAds(); } catch (e) { return; }
-  if (!ads.length) return;
-  const ad = ads[0];
-  const id = String(ad.id || '');
-  // ... keep the rest, but wrap every ${ad.title}, ${ad.description} in escHtml(...)
-  // and use apiRecordAdClick(id) / apiRecordAdImpression(id) instead of the localStorage versions.
-}
-```
-
-## 8. Security notes
+## 7. Security notes
 
 - Passwords hashed with bcrypt; JWT expires after 7 days.
 - Clients cannot choose `admin` at registration, and cannot set `status`, `paymentStatus`, price or `userId`.
 - Ad links must be http(s) (blocks `javascript:`), and `< >` is stripped from text fields.
 - Rate limits are in memory, so on Vercel they apply per server instance. Use Upstash/Redis for strict limits.
-- Impression/click counters are public and can be inflated. Do not bill advertisers on these numbers yet.
 - Card numbers are never stored. The "card" method on orders needs a real gateway before it can take money.
 - Static catalog items (p1, c2c-honda...) are not in the database, so order prices for them come from the browser.
   Move the catalog into the `products` collection to make prices trusted.

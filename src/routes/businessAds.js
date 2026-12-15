@@ -1,7 +1,5 @@
 const express = require('express');
-const crypto = require('crypto');
 const BusinessAd = require('../models/BusinessAd');
-const AdAnalyticsEvent = require('../models/AdAnalyticsEvent');
 const { PACKAGES } = require('../config/packages');
 const { optionalAuth, requireAuth } = require('../middleware/auth');
 const { sanitizeAdInput } = require('../utils/adFields');
@@ -58,64 +56,6 @@ router.post('/', optionalAuth, asyncHandler(async (req, res) => {
 router.get('/active', asyncHandler(async (req, res) => {
   const ads = await BusinessAd.find(liveQuery()).select(PUBLIC_FIELDS).sort({ priority: -1, approvedAt: -1 }).limit(20);
   res.json({ ads });
-}));
-
-// GET /api/business-ads/analytics (public summary for live ads; no personal data)
-router.get('/analytics', asyncHandler(async (req, res) => {
-  const ads = await BusinessAd.find(liveQuery())
-    .select('title businessName package impressions clicks')
-    .sort({ priority: -1, approvedAt: -1 })
-    .limit(50)
-    .lean();
-  const ids = ads.map((ad) => ad._id);
-  const since = new Date(Date.now() - 30 * 86400000);
-  const eventRows = ids.length ? await AdAnalyticsEvent.aggregate([
-    { $match: { ad: { $in: ids }, createdAt: { $gte: since } } },
-    { $group: {
-      _id: {
-        ad: '$ad',
-        kind: '$kind',
-        day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }
-      },
-      count: { $sum: 1 }
-    } },
-    { $sort: { '_id.day': 1 } }
-  ]) : [];
-
-  const seriesByAd = new Map();
-  eventRows.forEach((row) => {
-    const id = String(row._id.ad);
-    if (!seriesByAd.has(id)) seriesByAd.set(id, new Map());
-    const byDay = seriesByAd.get(id);
-    if (!byDay.has(row._id.day)) byDay.set(row._id.day, { date: row._id.day, impressions: 0, clicks: 0 });
-    byDay.get(row._id.day)[row._id.kind === 'click' ? 'clicks' : 'impressions'] = row.count;
-  });
-
-  const results = ads.map((ad) => {
-    const impressions = Number(ad.impressions) || 0;
-    const clicks = Number(ad.clicks) || 0;
-    return {
-      id: String(ad._id),
-      title: ad.title,
-      businessName: ad.businessName,
-      package: ad.package,
-      impressions,
-      clicks,
-      ctr: impressions ? Number((clicks / impressions * 100).toFixed(2)) : 0,
-      last30Days: Array.from((seriesByAd.get(String(ad._id)) || new Map()).values())
-    };
-  });
-  const impressions = results.reduce((sum, ad) => sum + ad.impressions, 0);
-  const clicks = results.reduce((sum, ad) => sum + ad.clicks, 0);
-  res.set('Cache-Control', 'public, max-age=60');
-  res.json({
-    windowDays: 30,
-    activeAds: results.length,
-    impressions,
-    clicks,
-    ctr: impressions ? Number((clicks / impressions * 100).toFixed(2)) : 0,
-    ads: results
-  });
 }));
 
 // GET /api/business-ads?package=premium   (public, live ads only)
@@ -204,43 +144,5 @@ router.post('/:id/payment', requireAuth, asyncHandler(async (req, res) => {
 
   res.json({ message: 'Payment submitted for verification.', paymentStatus: ad.paymentStatus, ad });
 }));
-
-// POST /api/business-ads/:id/impression  and  /click   (public counters)
-['impression', 'click'].forEach((kind) => {
-  router.post(`/:id/${kind}`, asyncHandler(async (req, res) => {
-    if (!isObjectId(req.params.id)) throw new HttpError(404, 'Advertisement not found.');
-    const field = kind === 'click' ? 'clicks' : 'impressions';
-    const ad = await BusinessAd.findOne(liveQuery({ _id: req.params.id })).select('_id');
-    if (!ad) throw new HttpError(404, 'Advertisement not found.');
-
-    const sessionKey = crypto.createHash('sha256').update([
-      req.ip || '',
-      req.get('user-agent') || '',
-      req.get('x-session-id') || ''
-    ].join('|')).digest('hex').slice(0, 64);
-    const windowMs = kind === 'impression' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
-    const recent = await AdAnalyticsEvent.findOne({
-      ad: ad._id,
-      kind,
-      sessionKey,
-      createdAt: { $gte: new Date(Date.now() - windowMs) }
-    }).select('_id');
-
-    if (!recent) {
-      await Promise.all([
-        AdAnalyticsEvent.create({
-          ad: ad._id,
-          kind,
-          sessionKey,
-          referrer: cleanText(req.get('referer') || '', 500),
-          userAgent: cleanText(req.get('user-agent') || '', 300)
-        }),
-        BusinessAd.updateOne({ _id: ad._id }, { $inc: { [field]: 1 } })
-      ]);
-      return res.json({ ok: true, counted: true });
-    }
-    res.json({ ok: true, counted: false });
-  }));
-});
 
 module.exports = router;
