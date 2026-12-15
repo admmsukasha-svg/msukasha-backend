@@ -38,9 +38,12 @@ const schema = new mongoose.Schema({
   endDate: { type: Date },
   priority: { type: Number, default: 0 },
   approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  approvedAt: { type: Date }
+  approvedAt: { type: Date },
+
+  impressions: { type: Number, default: 0 },
+  clicks: { type: Number, default: 0 }
 }, { timestamps: true });
 
 schema.index({ status: 1, startDate: 1, endDate: 1 });
-applyJSON(schema, ['impressions', 'clicks']);
+applyJSON(schema);
 module.exports = mongoose.models.BusinessAd || mongoose.model('BusinessAd', schema);

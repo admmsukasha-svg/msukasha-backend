@@ -4,6 +4,7 @@ const Ad = require('../models/Ad');
 const Product = require('../models/Product');
 const Submission = require('../models/Submission');
 const User = require('../models/User');
+const AdAnalyticsEvent = require('../models/AdAnalyticsEvent');
 const { PACKAGES } = require('../config/packages');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { sanitizeAdInput } = require('../utils/adFields');
@@ -31,8 +32,48 @@ async function findAd(id) {
 
 /* ---------------- Business ads (admin_ads.html) ---------------- */
 
+router.get('/business-ads/:id/analytics', requireOwner, asyncHandler(async (req, res) => {
+  const ad = await findAd(req.params.id);
+  const days = clampInt(req.query.days, 1, 365, 30);
+  const since = new Date(Date.now() - days * 86400000);
+  const events = await AdAnalyticsEvent.aggregate([
+    { $match: { ad: ad._id, createdAt: { $gte: since } } },
+    { $group: {
+      _id: {
+        kind: '$kind',
+        day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }
+      },
+      count: { $sum: 1 }
+    } },
+    { $sort: { '_id.day': 1 } }
+  ]);
+
+  const byDay = {};
+  events.forEach((event) => {
+    const day = event._id.day;
+    byDay[day] ||= { date: day, impressions: 0, clicks: 0 };
+    byDay[day][event._id.kind === 'click' ? 'clicks' : 'impressions'] = event.count;
+  });
+  const series = Object.values(byDay);
+  const impressions = ad.impressions || 0;
+  const clicks = ad.clicks || 0;
+  res.json({
+    adId: String(ad._id),
+    title: ad.title,
+    windowDays: days,
+    impressions,
+    clicks,
+    ctr: impressions ? Number((clicks / impressions * 100).toFixed(2)) : 0,
+    series
+  });
+}));
+
 router.get('/business-ads/:id/documentation', requireOwner, asyncHandler(async (req, res) => {
   const ad = await findAd(req.params.id);
+  const events = await AdAnalyticsEvent.find({ ad: ad._id })
+    .sort({ createdAt: -1 }).limit(100).lean();
+  const impressions = ad.impressions || 0;
+  const clicks = ad.clicks || 0;
 
   res.json({
     documentType: 'MSUKASHA Advertisement Complete Record',
@@ -61,6 +102,18 @@ router.get('/business-ads/:id/documentation', requireOwner, asyncHandler(async (
       priority: ad.priority,
       createdAt: ad.createdAt,
       updatedAt: ad.updatedAt
+    },
+    analytics: {
+      impressions,
+      clicks,
+      ctr: impressions ? Number((clicks / impressions * 100).toFixed(2)) : 0,
+      eventCount: events.length,
+      recentEvents: events.map((event) => ({
+        kind: event.kind,
+        occurredAt: event.createdAt,
+        referrer: event.referrer,
+        userAgent: event.userAgent
+      }))
     },
     access: {
       ownerOnly: true,
