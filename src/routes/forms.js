@@ -2,6 +2,7 @@ const express = require('express');
 const Submission = require('../models/Submission');
 const { optionalAuth } = require('../middleware/auth');
 const { asyncHandler, HttpError, cleanText, cleanObject, isEmail } = require('../utils/helpers');
+const { sendWatiSessionMessage } = require('../utils/wati');
 
 const router = express.Router();
 
@@ -27,6 +28,20 @@ Object.entries(FORMS).forEach(([path, type]) => {
     // Documents and images must be sent as links; files are not accepted here.
     const data = cleanObject(b);
     await Submission.create({ type, name, email, phone, data, user: req.user ? req.user._id : undefined });
+
+    const recipient = process.env.WATI_CUSTOMER_SERVICE_PHONE || '15559305251';
+    const notification = [
+      `New msukasha ${type} submission`,
+      name ? `Name: ${name}` : '',
+      email ? `Email: ${email}` : '',
+      phone ? `Phone: ${phone}` : '',
+      cleanText(b.subject, 160) ? `Subject: ${cleanText(b.subject, 160)}` : '',
+      cleanText(b.message, 1000) ? `Message: ${cleanText(b.message, 1000)}` : ''
+    ].filter(Boolean).join('\n');
+    sendWatiSessionMessage(recipient, notification).catch((err) => {
+      console.error('WATI notification error:', err.message);
+    });
+
     res.status(201).json({ message: 'Thank you. We have received your request and will contact you soon.' });
   }));
 });

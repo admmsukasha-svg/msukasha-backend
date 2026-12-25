@@ -19,6 +19,16 @@ npm run dev               # http://localhost:5000/api/health
 5. Deploy, then open `https://YOUR-PROJECT.vercel.app/api/health`.
 6. In `api.js` the API base URL must be this Vercel URL (or set `window.MSUKASHA_API_BASE`).
 
+## WATI WhatsApp setup
+
+Set these environment variables in Vercel:
+
+- `WATI_API_KEY`: the WATI API key.
+- `WATI_BASE_URL`: `https://live-mt-server.wati.io/api/ext/v3`.
+- `WATI_CUSTOMER_SERVICE_PHONE`: `15559305251`.
+
+Form submissions will be sent to the configured WATI session as a customer-service notification when the WATI variables are set. Never commit the API key to Git.
+
 ## Facebook Login setup
 
 In Meta for Developers, enable Facebook Login for the app and allow these domains:
