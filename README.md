@@ -6,15 +6,17 @@ Matches every endpoint that `api.js`, `advertise.html`, `payment.html` and `admi
 
 ```bash
 npm install
-cp .env.example .env      # fill MONGODB_URI and JWT_SECRET
+cp .env.example .env      # replace <db_password> in MONGODB_URI and set JWT_SECRET
 npm run dev               # http://localhost:5000/api/health
 ```
+
+The backend already uses Mongoose for its MongoDB models and caches its Atlas connection across serverless invocations; a separate `MongoClient` setup is not needed. Replace `<db_password>` in the example URI with the database user's password. URL-encode reserved characters in the password. Keep the real URI in `.env` or your deployment's environment variables, never in source control.
 
 ## 2. Deploy on Vercel
 
 1. Push this folder to GitHub (the `.env` file is ignored by git).
 2. Vercel -> Add New Project -> import the repo (Framework: Other).
-3. Settings -> Environment Variables: `MONGODB_URI` (or Vercel Atlas integration's `MONGODB_URI_MONGODB_URI`), `JWT_SECRET`, `CORS_ORIGINS`, `REQUIRE_PAYMENT_FOR_APPROVAL`. If both MongoDB variables are set, `MONGODB_URI_MONGODB_URI` takes precedence.
+3. Settings -> Environment Variables: set `MONGODB_URI` to the Atlas URI from `.env.example` with the actual password, and set `JWT_SECRET`, `CORS_ORIGINS`, `REQUIRE_PAYMENT_FOR_APPROVAL`. If both MongoDB variables are set, `MONGODB_URI_MONGODB_URI` takes precedence.
 4. MongoDB Atlas -> Network Access: allow `0.0.0.0/0` (Vercel has no fixed IP).
 5. Deploy, then open `https://YOUR-PROJECT.vercel.app/api/health`.
 6. In `api.js` the API base URL must be this Vercel URL (or set `window.MSUKASHA_API_BASE`).
