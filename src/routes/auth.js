@@ -14,12 +14,30 @@ function signToken(user) {
   });
 }
 
+// Google OAuth 
 const DEFAULT_GOOGLE_CLIENT_ID = '743112573280-gbhuha9giaa30aqib73k62ei7fj03fpm.apps.googleusercontent.com';
+oogle OAuth Configuration
 
 function googleClientId() {
-  return process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
+  return process.env.GOOGLE_CLIENT_ID || '';
 }
 
+function googleClientSecret() {
+  return process.env.GOOGLE_CLIENT_SECRET || '';
+}
+
+function googleRedirectUri() {
+  return process.env.GOOGLE_REDIRECT_URI ||
+    'https://www.msukasha.com/api/auth/google/callback';
+}
+
+// Export Google OAuth configuration
+
+module.exports = {
+  googleClientId,
+  googleClientSecret,
+  googleRedirectUri
+};
 function facebookAppId() {
   return process.env.FACEBOOK_APP_ID || '';
 }
