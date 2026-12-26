@@ -14,7 +14,7 @@ function signToken(user) {
   });
 }
 
-const DEFAULT_GOOGLE_CLIENT_ID = '515834025571-hemdpaus1vhp4vokvtiqm3bp7dq72u49.apps.googleusercontent.com';
+const DEFAULT_GOOGLE_CLIENT_ID = '743112573280-gbhuha9giaa30aqib73k62ei7fj03fpm.apps.googleusercontent.com';
 
 function googleClientId() {
   return process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
