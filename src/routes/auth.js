@@ -14,12 +14,12 @@ function signToken(user) {
   });
 }
 
-// Google OAuth 
+// Google Identity Services: the browser sends an ID token; the server verifies it.
+// Client ID is public. Never expose the OAuth client secret in frontend code.
 const DEFAULT_GOOGLE_CLIENT_ID = '743112573280-gbhuha9giaa30aqib73k62ei7fj03fpm.apps.googleusercontent.com';
-oogle OAuth Configuration
 
 function googleClientId() {
-  return process.env.GOOGLE_CLIENT_ID || '';
+  return process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
 }
 
 function facebookAppId() {
