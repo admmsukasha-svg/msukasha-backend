@@ -22,22 +22,6 @@ function googleClientId() {
   return process.env.GOOGLE_CLIENT_ID || '';
 }
 
-function googleClientSecret() {
-  return process.env.GOOGLE_CLIENT_SECRET || '';
-}
-
-function googleRedirectUri() {
-  return process.env.GOOGLE_REDIRECT_URI ||
-    'https://www.msukasha.com/api/auth/google/callback';
-}
-
-// Export Google OAuth configuration
-
-module.exports = {
-  googleClientId,
-  googleClientSecret,
-  googleRedirectUri
-};
 function facebookAppId() {
   return process.env.FACEBOOK_APP_ID || '';
 }
