@@ -46,6 +46,11 @@ function buildProduct(b, partial) {
   if (b.short !== undefined) out.short = cleanText(b.short, 100);
   if (b.description !== undefined) out.description = cleanText(b.description, 5000);
   if (b.brand !== undefined) out.brand = cleanText(b.brand, 120);
+  if (b.condition !== undefined) {
+    const condition = String(b.condition || '');
+    if (!['new', 'used_good', 'used_fair', ''].includes(condition)) throw new HttpError(400, 'Invalid product condition.');
+    out.condition = condition;
+  }
   if (b.originCountry !== undefined) out.originCountry = cleanText(b.originCountry, 80);
   if (b.sourceUrl !== undefined) out.sourceUrl = cleanUrl(b.sourceUrl);
   if (b.videoUrl !== undefined) out.videoUrl = cleanUrl(b.videoUrl);
@@ -163,10 +168,13 @@ router.get('/:id/image', asyncHandler(async (req, res) => {
 }));
 
 // PUT /api/products/:id/image (seller-owned image upload; max 2 MB)
-router.put('/:id/image', requireAuth, requireRole('seller', 'admin'),
+router.put('/:id/image', requireAuth,
   express.raw({ type: Array.from(IMAGE_TYPES), limit: '2mb' }),
   asyncHandler(async (req, res) => {
     const product = await ownedProduct(req);
+    if (!['seller', 'admin'].includes(req.user.role) && !(req.user.role === 'buyer' && product.type === 'c2c')) {
+      throw new HttpError(403, 'Your account cannot update this product image.');
+    }
     const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (!IMAGE_TYPES.has(contentType) || !Buffer.isBuffer(req.body) || !validImageContent(req.body, contentType)) {
       throw new HttpError(400, 'Upload a JPEG, PNG, or WebP product photo.');
@@ -199,9 +207,18 @@ router.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 // POST /api/products   (seller)
-router.post('/', requireAuth, requireRole('seller', 'admin'), asyncHandler(async (req, res) => {
+router.post('/', requireAuth, asyncHandler(async (req, res) => {
+  const input = buildProduct(req.body || {}, false);
+  // Buyer accounts may publish C2C classifieds; B2B listings remain seller/admin only.
+  if (!['seller', 'admin'].includes(req.user.role) && input.type !== 'c2c') {
+    throw new HttpError(403, 'Only seller accounts can publish B2B products.');
+  }
+  if (!['seller', 'admin', 'buyer'].includes(req.user.role)) {
+    throw new HttpError(403, 'Your account cannot publish products.');
+  }
+  if (req.user.role !== 'admin') input.status = 'active';
   const product = await Product.create({
-    ...buildProduct(req.body || {}, false),
+    ...input,
     seller: req.user._id,
     moderationStatus: req.user.role === 'admin' ? 'approved' : 'pending'
   });
@@ -209,10 +226,13 @@ router.post('/', requireAuth, requireRole('seller', 'admin'), asyncHandler(async
 }));
 
 // PUT /api/products/:id
-router.put('/:id', requireAuth, requireRole('seller', 'admin'), asyncHandler(async (req, res) => {
+router.put('/:id', requireAuth, asyncHandler(async (req, res) => {
   const product = await ownedProduct(req);
+  if (!['seller', 'admin'].includes(req.user.role) && !(req.user.role === 'buyer' && product.type === 'c2c')) {
+    throw new HttpError(403, 'Your account cannot update this product.');
+  }
   const input = buildProduct(req.body || {}, true);
-  const changesListing = ['name', 'short', 'description', 'type', 'cat', 'brand', 'originCountry', 'sourceUrl', 'videoUrl', 'price', 'unit', 'moq', 'location', 'img', 'fallback', 'images']
+  const changesListing = ['name', 'short', 'description', 'type', 'cat', 'brand', 'originCountry', 'sourceUrl', 'videoUrl', 'price', 'unit', 'moq', 'location', 'img', 'fallback', 'images', 'condition']
     .some((key) => Object.prototype.hasOwnProperty.call(input, key));
   if (input.img && product.hasUploadedImage) {
     product.hasUploadedImage = false;
@@ -229,8 +249,11 @@ router.put('/:id', requireAuth, requireRole('seller', 'admin'), asyncHandler(asy
 }));
 
 // DELETE /api/products/:id
-router.delete('/:id', requireAuth, requireRole('seller', 'admin'), asyncHandler(async (req, res) => {
+router.delete('/:id', requireAuth, asyncHandler(async (req, res) => {
   const product = await ownedProduct(req);
+  if (!['seller', 'admin'].includes(req.user.role) && !(req.user.role === 'buyer' && product.type === 'c2c')) {
+    throw new HttpError(403, 'Your account cannot delete this product.');
+  }
   await product.deleteOne();
   res.json({ message: 'Product deleted.' });
 }));
