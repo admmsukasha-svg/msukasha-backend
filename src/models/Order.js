@@ -5,6 +5,11 @@ const itemSchema = new mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
   productKey: { type: String, default: '' },
   seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
+  type: { type: String, enum: ['b2b', 'c2c', ''], default: '' },
+  commissionRate: { type: Number, default: 0, min: 0, max: 100 },
+  commissionAmount: { type: Number, default: 0, min: 0 },
+  sellerNetAmount: { type: Number, default: 0, min: 0 },
+  commissionStatus: { type: String, enum: ['not_applicable', 'pending_completion', 'due'], default: 'not_applicable' },
   name: { type: String, required: true, maxlength: 200 },
   price: { type: Number, required: true, min: 0 },
   qty: { type: Number, required: true, min: 1, max: 9999 }
@@ -27,6 +32,8 @@ const schema = new mongoose.Schema({
   subtotal: { type: Number, required: true, min: 0 },
   shippingFee: { type: Number, default: 0, min: 0 },
   total: { type: Number, required: true, min: 0 },
+  c2cCommissionTotal: { type: Number, default: 0, min: 0 },
+  commissionRecognizedAt: { type: Date, default: null },
   note: { type: String, default: '', maxlength: 1000 }
 }, { timestamps: true });
 
