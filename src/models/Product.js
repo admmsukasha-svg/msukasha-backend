@@ -10,6 +10,7 @@ const schema = new mongoose.Schema({
   type: { type: String, enum: ['b2b', 'c2c'], default: 'b2b' },
   cat: { type: String, default: '', maxlength: 50 },
   brand: { type: String, default: '', maxlength: 120 },
+  condition: { type: String, enum: ['new', 'used_good', 'used_fair', ''], default: '' },
   originCountry: { type: String, default: '', maxlength: 80 },
   sourceUrl: { type: String, default: '', maxlength: 2000 },
   videoUrl: { type: String, default: '', maxlength: 2000 },
