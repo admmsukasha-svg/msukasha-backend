@@ -8,6 +8,7 @@ const { asyncHandler, HttpError, cleanText, clampInt, isObjectId } = require('..
 const router = express.Router();
 const METHODS = ['cod', 'jazzcash', 'easypaisa', 'bank_transfer', 'card'];
 const STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'];
+const C2C_COMMISSION_RATE = 2;
 
 const newOrderNumber = () => 'MS-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
 
@@ -38,9 +39,17 @@ router.post('/', requireAuth, asyncHandler(async (req, res) => {
     const qty = clampInt(it.qty !== undefined ? it.qty : it.quantity, 1, 9999, 1);
 
     // Real products: price and seller come from the database, not the browser.
-    const doc = isObjectId(key) ? await Product.findOne({ _id: key, status: 'active' }) : null;
+    const doc = isObjectId(key) ? await Product.findOne({
+      _id: key, status: 'active', moderationStatus: { $in: ['approved', null] }
+    }) : null;
     if (doc) {
-      items.push({ product: doc._id, productKey: key, seller: doc.seller, name: doc.name, price: doc.price, qty });
+      const isC2C = doc.type === 'c2c';
+      items.push({
+        product: doc._id, productKey: key, seller: doc.seller, type: doc.type,
+        name: doc.name, price: doc.price, qty,
+        commissionRate: isC2C ? C2C_COMMISSION_RATE : 0,
+        commissionStatus: isC2C ? 'pending_completion' : 'not_applicable'
+      });
     } else {
       // Static catalog items (p1, c2c-honda ...) are not in the DB yet, so the client price is used.
       const price = Number(it.price);
@@ -91,7 +100,26 @@ router.patch('/:id/status', requireAuth, asyncHandler(async (req, res) => {
   const isSeller = order.items.some((i) => i.seller && String(i.seller) === String(req.user._id));
   if (!isSeller && req.user.role !== 'admin') throw new HttpError(403, 'You cannot update this order.');
 
+  if (order.status === 'delivered' && status !== 'delivered') {
+    throw new HttpError(409, 'A completed order cannot be moved back to an earlier status.');
+  }
+
   order.status = status;
+  if (status === 'delivered' && !order.commissionRecognizedAt) {
+    let commissionTotal = 0;
+    order.items.forEach((item) => {
+      if (item.type === 'c2c' && item.seller) {
+        const lineTotal = Number((item.price * item.qty).toFixed(2));
+        item.commissionRate = C2C_COMMISSION_RATE;
+        item.commissionAmount = Number((lineTotal * C2C_COMMISSION_RATE / 100).toFixed(2));
+        item.sellerNetAmount = Number((lineTotal - item.commissionAmount).toFixed(2));
+        item.commissionStatus = 'due';
+        commissionTotal += item.commissionAmount;
+      }
+    });
+    order.c2cCommissionTotal = Number(commissionTotal.toFixed(2));
+    order.commissionRecognizedAt = new Date();
+  }
   await order.save();
   res.json({ order });
 }));
