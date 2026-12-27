@@ -30,7 +30,7 @@ async function findAd(id) {
   return ad;
 }
 
-/* ---------------- Business ads (admin_ads.html) ---------------- */
+/* --------------- Business ads (admin_ads.html) --------------- */
 
 router.get('/business-ads/:id/analytics', requireOwner, asyncHandler(async (req, res) => {
   const ad = await findAd(req.params.id);
@@ -222,10 +222,47 @@ router.put('/business-ads/:id', requireOwner, asyncHandler(async (req, res) => {
   res.json({ ad });
 }));
 
+/* ---------------- C2C product commission ledger ---------------- */
+// Commission is recognized only when a C2C order is marked delivered.
+router.get('/c2c-commissions', requireOwner, asyncHandler(async (req, res) => {
+  const orders = await require('../models/Order').find({
+    status: 'delivered', c2cCommissionTotal: { $gt: 0 }
+  }).sort({ commissionRecognizedAt: -1 }).limit(1000)
+    .populate('buyer', 'name email')
+    .populate('items.seller', 'name email companyName');
+
+  const entries = [];
+  let totalCommission = 0;
+  let totalC2CSales = 0;
+  orders.forEach((order) => {
+    order.items.filter((item) => item.type === 'c2c' && item.commissionAmount > 0).forEach((item) => {
+      const saleAmount = Number((item.price * item.qty).toFixed(2));
+      totalC2CSales += saleAmount;
+      totalCommission += item.commissionAmount;
+      entries.push({
+        orderId: String(order._id), orderNumber: order.orderNumber,
+        completedAt: order.commissionRecognizedAt,
+        product: item.name, quantity: item.qty, saleAmount,
+        rate: item.commissionRate, commission: item.commissionAmount,
+        sellerNetAmount: item.sellerNetAmount,
+        seller: item.seller ? { name: item.seller.name, email: item.seller.email } : null,
+        buyer: order.buyer ? { name: order.buyer.name, email: order.buyer.email } : null
+      });
+    });
+  });
+  res.json({
+    policy: { rate: 2, payer: 'seller', timing: 'completed_order_delivery' },
+    totalC2CSales: Number(totalC2CSales.toFixed(2)),
+    totalCommission: Number(totalCommission.toFixed(2)),
+    completedC2CItems: entries.length,
+    entries
+  });
+}));
+
 /* ---------------- C2C classified ads ---------------- */
 
 // GET /api/admin/products?moderationStatus=pending
-router.get('/products', asyncHandler(async (req, res) => {
+router.get('/products', requireOwner, asyncHandler(async (req, res) => {
   const q = {};
   const status = String(req.query.moderationStatus || '');
   if (status === 'approved') q.moderationStatus = { $in: ['approved', null] };
@@ -236,7 +273,7 @@ router.get('/products', asyncHandler(async (req, res) => {
 }));
 
 ['approve', 'reject'].forEach((action) => {
-  router.patch(`/products/:id/${action}`, asyncHandler(async (req, res) => {
+  router.patch(`/products/:id/${action}`, requireOwner, asyncHandler(async (req, res) => {
     if (!isObjectId(req.params.id)) throw new HttpError(404, 'Product not found.');
     const product = await Product.findById(req.params.id);
     if (!product) throw new HttpError(404, 'Product not found.');
