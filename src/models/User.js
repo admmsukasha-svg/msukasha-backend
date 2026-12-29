@@ -15,6 +15,21 @@ const schema = new mongoose.Schema({
   companyName: { type: String, default: '', maxlength: 160 },
   role: { type: String, enum: ['buyer', 'seller', 'admin'], default: 'buyer' },
   accountType: { type: String, default: 'buyer' },
+  settings: {
+    buyer: {
+      emailNotifications: { type: Boolean, default: true },
+      orderUpdates: { type: Boolean, default: true },
+      messageNotifications: { type: Boolean, default: true }
+    },
+    seller: {
+      payoutMethod: { type: String, enum: ['', 'bank_transfer', 'jazzcash', 'easypaisa'], default: '' },
+      bankName: { type: String, default: '', maxlength: 100 },
+      bankAccountTitle: { type: String, default: '', maxlength: 120 },
+      bankAccountNumber: { type: String, default: '', maxlength: 80 },
+      walletAccountTitle: { type: String, default: '', maxlength: 120 },
+      walletNumber: { type: String, default: '', maxlength: 30 }
+    }
+  },
   profile: {
     about: { type: String, default: '', maxlength: 1000 },
     address: { type: String, default: '', maxlength: 300 },
