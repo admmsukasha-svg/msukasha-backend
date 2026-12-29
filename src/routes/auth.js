@@ -304,6 +304,26 @@ router.put('/profile', requireAuth, asyncHandler(async (req, res) => {
     if (b.profile.about !== undefined) u.profile.about = cleanText(b.profile.about, 1000);
     if (b.profile.address !== undefined) u.profile.address = cleanText(b.profile.address, 300);
   }
+  // Settings are strictly role-scoped. Clients cannot change their role or another role's settings.
+  if (b.settings && typeof b.settings === 'object') {
+    if (!u.settings) u.settings = {};
+    if (u.role === 'buyer' && b.settings.buyer && typeof b.settings.buyer === 'object') {
+      if (!u.settings.buyer) u.settings.buyer = {};
+      for (const key of ['emailNotifications', 'orderUpdates', 'messageNotifications']) {
+        if (b.settings.buyer[key] !== undefined) u.settings.buyer[key] = Boolean(b.settings.buyer[key]);
+      }
+    }
+    if (u.role === 'seller' && b.settings.seller && typeof b.settings.seller === 'object') {
+      if (!u.settings.seller) u.settings.seller = {};
+      const seller = b.settings.seller;
+      const method = seller.payoutMethod === undefined ? u.settings.seller.payoutMethod : String(seller.payoutMethod);
+      if (!['', 'bank_transfer', 'jazzcash', 'easypaisa'].includes(method)) throw new HttpError(400, 'Invalid seller payout method.');
+      u.settings.seller.payoutMethod = method;
+      for (const [key, max] of Object.entries({ bankName: 100, bankAccountTitle: 120, bankAccountNumber: 80, walletAccountTitle: 120, walletNumber: 30 })) {
+        if (seller[key] !== undefined) u.settings.seller[key] = cleanText(seller[key], max);
+      }
+    }
+  }
   await u.save();
   res.json({ user: u });
 }));
