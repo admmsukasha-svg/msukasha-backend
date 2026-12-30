@@ -12,6 +12,9 @@ const schema = new mongoose.Schema({
   description: { type: String, required: true, maxlength: 3000 },
   targetUrl: { type: String, default: '' },
   imageUrl: { type: String, default: '' },
+  hasUploadedImage: { type: Boolean, default: false },
+  uploadedImage: { type: Buffer, select: false },
+  uploadedImageType: { type: String, select: false },
 
   status: { type: String, enum: ['pending', 'approved', 'rejected', 'expired'], default: 'pending', index: true },
   rejectionReason: { type: String, default: '' },
