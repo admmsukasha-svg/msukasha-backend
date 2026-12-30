@@ -35,6 +35,12 @@ const schema = new mongoose.Schema({
     address: { type: String, default: '', maxlength: 300 },
     joinedAt: { type: Date, default: Date.now }
   },
+  advertisingTrial: {
+    claimed: { type: Boolean, default: false, index: true },
+    activatedAt: { type: Date, default: null },
+    expiresAt: { type: Date, default: null },
+    adsUsed: { type: Number, default: 0, min: 0, max: 3 }
+  },
   isActive: { type: Boolean, default: true }
 }, { timestamps: true });
 
