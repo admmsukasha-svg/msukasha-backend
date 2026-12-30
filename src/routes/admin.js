@@ -156,16 +156,17 @@ router.patch('/business-ads/:id/approve', requireOwner, asyncHandler(async (req,
     throw new HttpError(400, 'The payment for this advertisement was rejected.');
   }
 
-  const b = req.body || {};
-  const start = b.startDate ? parseDate(b.startDate) : new Date();
-  const duration = clampInt(b.duration, 1, 365, ad.duration);
-  const end = b.endDate ? parseDate(b.endDate) : new Date(start.getTime() + duration * 86400000);
-  if (end <= start) throw new HttpError(400, 'End date must be after the start date.');
+  // Campaign clock starts only when an administrator approves the advertisement.
+  // Duration and priority are authoritative package settings, not browser input.
+  const approvedAt = new Date();
+  const packageConfig = PACKAGES[ad.package] || {};
+  const duration = clampInt(packageConfig.duration, 1, 365, ad.duration);
+  const end = new Date(approvedAt.getTime() + duration * 86400000);
 
   ad.set({
-    status: 'approved', startDate: start, endDate: end, duration,
-    priority: (PACKAGES[ad.package] || {}).priority || 1,
-    approvedBy: req.user._id, approvedAt: new Date(), rejectionReason: ''
+    status: 'approved', startDate: approvedAt, endDate: end, duration,
+    priority: Number.isFinite(packageConfig.priority) ? packageConfig.priority : 0,
+    approvedBy: req.user._id, approvedAt, rejectionReason: ''
   });
   // Approving after a submitted payment means the admin verified it.
   if (ad.paymentStatus === 'pending_verification') ad.paymentStatus = 'paid';
