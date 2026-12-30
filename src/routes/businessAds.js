@@ -30,10 +30,85 @@ async function loadOwned(req) {
   return ad;
 }
 
+// Trial state is persisted on the authenticated account; it can only be claimed once.
+router.post('/trial/activate', requireAuth, asyncHandler(async (req, res) => {
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const user = await require('../models/User').findOneAndUpdate(
+    { _id: req.user._id, 'advertisingTrial.claimed': { $ne: true } },
+    { $set: {
+      'advertisingTrial.claimed': true,
+      'advertisingTrial.activatedAt': now,
+      'advertisingTrial.expiresAt': expiresAt,
+      'advertisingTrial.adsUsed': 0
+    } },
+    { new: true }
+  );
+  if (!user) throw new HttpError(409, 'The Free Trial has already been claimed on this account.');
+  res.status(201).json({ trial: trialSummary(user), message: 'Your 7-day Free Trial is active.' });
+}));
+
+function trialSummary(user) {
+  const t = user.advertisingTrial || {};
+  const now = new Date();
+  const active = !!(t.claimed && t.activatedAt && t.expiresAt && now < t.expiresAt);
+  const used = Number(t.adsUsed) || 0;
+  return {
+    status: !t.claimed ? 'not_activated' : active ? (used >= 3 ? 'limit_reached' : 'active') : 'expired',
+    activatedAt: t.activatedAt || null,
+    expiresAt: t.expiresAt || null,
+    totalAllowedAds: 3,
+    usedAds: used,
+    remainingAds: active ? Math.max(0, 3 - used) : 0,
+    eligible: !t.claimed,
+    active
+  };
+}
+
+// GET /api/business-ads/trial (account dashboard)
+router.get('/trial', requireAuth, asyncHandler(async (req, res) => {
+  const user = await require('../models/User').findById(req.user._id);
+  res.json({ trial: trialSummary(user) });
+}));
+
 // POST /api/business-ads   (advertise.html; logged-in or guest)
 router.post('/', optionalAuth, asyncHandler(async (req, res) => {
   const input = sanitizeAdInput(req.body);
   const pkg = PACKAGES[input.package];
+
+  if (input.package === 'trial') {
+    if (!req.user) throw new HttpError(401, 'Please log in to use the Free Trial.');
+    const User = require('../models/User');
+    const now = new Date();
+    const claimed = await User.findOneAndUpdate(
+      { _id: req.user._id, 'advertisingTrial.claimed': true,
+        'advertisingTrial.expiresAt': { $gt: now },
+        'advertisingTrial.adsUsed': { $lt: 3 } },
+      { $inc: { 'advertisingTrial.adsUsed': 1 } },
+      { new: true }
+    );
+    if (!claimed) {
+      const fresh = await User.findById(req.user._id).select('advertisingTrial');
+      const state = trialSummary(fresh);
+      if (!fresh.advertisingTrial || !fresh.advertisingTrial.claimed) throw new HttpError(403, 'Activate your Free Trial before submitting an advertisement.');
+      if (state.status === 'expired') throw new HttpError(403, 'Your Free Trial has expired. Please upgrade to a paid package.');
+      throw new HttpError(403, 'Your Free Trial advertisement limit of 3 has been reached. Please upgrade to a paid package.');
+    }
+    try {
+      const ad = await BusinessAd.create({
+        ...input, user: req.user._id, status: 'pending',
+        paymentStatus: 'paid', amount: 0, duration: 7
+      });
+      return res.status(201).json({
+        message: 'Your trial advertisement was submitted for review.',
+        adId: String(ad._id), packageName: pkg.name, amount: 0, duration: 7, ad,
+        trial: trialSummary(claimed)
+      });
+    } catch (error) {
+      await User.updateOne({ _id: req.user._id, 'advertisingTrial.adsUsed': { $gt: 0 } }, { $inc: { 'advertisingTrial.adsUsed': -1 } });
+      throw error;
+    }
+  }
 
   const ad = await BusinessAd.create({
     ...input,
@@ -155,6 +230,9 @@ router.put('/:id', requireAuth, asyncHandler(async (req, res) => {
 
   const input = sanitizeAdInput(req.body, { partial: true });
   if (input.package && input.package !== ad.package) {
+    if (input.package === 'trial' || ad.package === 'trial') {
+      throw new HttpError(409, 'The Free Trial package cannot be added or changed after an advertisement is submitted.');
+    }
     if (ad.paymentStatus !== 'unpaid') throw new HttpError(409, 'The package cannot be changed after payment was submitted.');
     ad.amount = PACKAGES[input.package].price;
     ad.duration = PACKAGES[input.package].duration;
