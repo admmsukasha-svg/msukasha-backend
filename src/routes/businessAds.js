@@ -10,6 +10,36 @@ const { asyncHandler, HttpError, cleanText, isObjectId } = require('../utils/hel
 const router = express.Router();
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
+// Public payment instructions only. Configure real receiving account details in Vercel env.
+router.get('/payment-methods', asyncHandler(async (req, res) => {
+  const env = process.env;
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    methods: {
+      bank_transfer: {
+        label: 'Bank Transfer',
+        accountTitle: env.BANK_ACCOUNT_TITLE || '',
+        bankName: env.BANK_NAME || '',
+        accountNumber: env.BANK_ACCOUNT_NUMBER || '',
+        iban: env.BANK_IBAN || '',
+        configured: !!(env.BANK_ACCOUNT_NUMBER || env.BANK_IBAN)
+      },
+      jazzcash: {
+        label: 'JazzCash',
+        accountTitle: env.JAZZCASH_ACCOUNT_TITLE || '',
+        accountNumber: env.JAZZCASH_ACCOUNT_NUMBER || '',
+        configured: !!env.JAZZCASH_ACCOUNT_NUMBER
+      },
+      easypaisa: {
+        label: 'Easypaisa',
+        accountTitle: env.EASYPAISA_ACCOUNT_TITLE || '',
+        accountNumber: env.EASYPAISA_ACCOUNT_NUMBER || '',
+        configured: !!env.EASYPAISA_ACCOUNT_NUMBER
+      }
+    }
+  });
+}));
+
 function validImageContent(buffer, contentType) {
   if (contentType === 'image/jpeg') return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
   if (contentType === 'image/png') return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -309,9 +339,16 @@ router.post('/:id/payment', requireAuth, asyncHandler(async (req, res) => {
   if (ad.paymentStatus === 'paid') throw new HttpError(409, 'This advertisement is already paid.');
   if (ad.status === 'rejected') throw new HttpError(409, 'This advertisement was rejected.');
 
-  const method = String(b.paymentMethod || 'manual');
-  if (method === 'online') throw new HttpError(501, 'Online payment is not available yet. Please use manual bank transfer.');
-  if (method !== 'manual') throw new HttpError(400, 'Invalid payment method.');
+  const method = String(b.paymentMethod || '').toLowerCase();
+  if (!['bank_transfer', 'jazzcash', 'easypaisa'].includes(method)) {
+    throw new HttpError(400, 'Select Bank Transfer, JazzCash, or Easypaisa.');
+  }
+  const configured = method === 'bank_transfer'
+    ? !!(process.env.BANK_ACCOUNT_NUMBER || process.env.BANK_IBAN)
+    : method === 'jazzcash'
+      ? !!process.env.JAZZCASH_ACCOUNT_NUMBER
+      : !!process.env.EASYPAISA_ACCOUNT_NUMBER;
+  if (!configured) throw new HttpError(503, 'This payment method is not configured yet. Please contact MSUKASHA support.');
 
   const transactionId = cleanText(b.transactionId, 80);
   if (!transactionId) throw new HttpError(400, 'Please enter the transaction / reference ID of your transfer.');
