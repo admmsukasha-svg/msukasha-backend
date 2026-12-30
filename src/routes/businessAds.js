@@ -8,6 +8,14 @@ const { sanitizeAdInput } = require('../utils/adFields');
 const { asyncHandler, HttpError, cleanText, isObjectId } = require('../utils/helpers');
 
 const router = express.Router();
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function validImageContent(buffer, contentType) {
+  if (contentType === 'image/jpeg') return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (contentType === 'image/png') return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (contentType === 'image/webp') return buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+  return false;
+}
 
 // Fields visitors may see. Contact details and payment data are never public.
 const PUBLIC_FIELDS = 'title description targetUrl imageUrl businessName package startDate endDate priority';
@@ -131,8 +139,49 @@ router.post('/', optionalAuth, asyncHandler(async (req, res) => {
 
 // GET /api/business-ads/active   (homepage)
 router.get('/active', asyncHandler(async (req, res) => {
-  const ads = await BusinessAd.find(liveQuery()).select(PUBLIC_FIELDS).sort({ priority: -1, approvedAt: -1 }).limit(20);
-  res.json({ ads });
+  const ads = await BusinessAd.find(liveQuery()).select(PUBLIC_FIELDS + ' hasUploadedImage').sort({ priority: -1, approvedAt: -1 }).limit(20);
+  res.json({ ads: ads.map((ad) => {
+    const item = ad.toJSON();
+    const id = String(ad._id);
+    return {
+      ...item,
+      id,
+      headline: ad.title,
+      sub: ad.description,
+      tag: ad.businessName,
+      link: ad.targetUrl,
+      cta: 'Learn more',
+      imageUrl: ad.hasUploadedImage ? `/api/business-ads/${id}/image` : ad.imageUrl
+    };
+  }) });
+}));
+
+// PUT /api/business-ads/:id/image (advertiser-owned banner image; max 2 MB)
+router.put('/:id/image', requireAuth, express.raw({ type: Array.from(IMAGE_TYPES), limit: '2mb' }), asyncHandler(async (req, res) => {
+  const ad = await loadOwned(req);
+  if (ad.status !== 'pending') throw new HttpError(409, 'Only pending advertisements can have their image changed.');
+  const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (!IMAGE_TYPES.has(contentType) || !Buffer.isBuffer(req.body) || !validImageContent(req.body, contentType)) {
+    throw new HttpError(400, 'Upload a valid JPEG, PNG, or WebP image.');
+  }
+  ad.uploadedImage = req.body;
+  ad.uploadedImageType = contentType;
+  ad.hasUploadedImage = true;
+  await ad.save();
+  res.json({ message: 'Advertisement image uploaded.', imageUrl: `/api/business-ads/${ad.id}/image` });
+}));
+
+// GET /api/business-ads/:id/image (public for approved ads; owner/admin for pending ads)
+router.get('/:id/image', optionalAuth, asyncHandler(async (req, res) => {
+  if (!isObjectId(req.params.id)) throw new HttpError(404, 'Advertisement image not found.');
+  const ad = await BusinessAd.findById(req.params.id).select('+uploadedImage +uploadedImageType');
+  if (!ad || !ad.uploadedImage) throw new HttpError(404, 'Advertisement image not found.');
+  const privileged = sameOwner(ad, req.user) || (req.user && req.user.role === 'admin');
+  const live = ad.status === 'approved' && ad.startDate <= new Date() && ad.endDate >= new Date();
+  if (!privileged && !live) throw new HttpError(404, 'Advertisement image not found.');
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.type(ad.uploadedImageType);
+  res.send(ad.uploadedImage);
 }));
 
 // GET /api/business-ads/analytics (public summary for live ads; no personal data)
