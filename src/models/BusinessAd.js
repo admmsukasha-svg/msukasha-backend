@@ -7,7 +7,7 @@ const schema = new mongoose.Schema({
   businessName: { type: String, required: true, maxlength: 160 },
   email: { type: String, required: true, maxlength: 254, index: true },
   phone: { type: String, required: true, maxlength: 30 },
-  package: { type: String, enum: ['starter', 'business', 'premium'], required: true },
+  package: { type: String, enum: ['starter', 'business', 'premium', 'trial'], required: true },
   title: { type: String, required: true, maxlength: 150 },
   description: { type: String, required: true, maxlength: 3000 },
   targetUrl: { type: String, default: '' },
