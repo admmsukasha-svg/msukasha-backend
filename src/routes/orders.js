@@ -1,9 +1,11 @@
 const express = require('express');
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const { requireAuth } = require('../middleware/auth');
-const { asyncHandler, HttpError, cleanText, clampInt, isObjectId } = require('../utils/helpers');
+const { asyncHandler, HttpError, cleanText, isObjectId } = require('../utils/helpers');
+const { normalizeOrderItems, validateProductAvailability } = require('../utils/orderValidation');
 
 const router = express.Router();
 const METHODS = ['cod', 'jazzcash', 'easypaisa', 'bank_transfer', 'card'];
@@ -15,8 +17,7 @@ const newOrderNumber = () => 'MS-' + Date.now().toString(36).toUpperCase() + '-'
 // POST /api/orders
 router.post('/', requireAuth, asyncHandler(async (req, res) => {
   const b = req.body || {};
-  const raw = Array.isArray(b.items) ? b.items.slice(0, 100) : [];
-  if (!raw.length) throw new HttpError(400, 'Your order has no items.');
+  const requestedItems = normalizeOrderItems(b.items);
 
   const ship = b.shippingAddress || b.shipping || {};
   const shipping = {
@@ -33,40 +34,48 @@ router.post('/', requireAuth, asyncHandler(async (req, res) => {
   if (method === 'cash_on_delivery') method = 'cod';
   if (!METHODS.includes(method)) throw new HttpError(400, 'Unsupported payment method.');
 
-  const items = [];
-  for (const it of raw) {
-    const key = cleanText(it.productId || it.id, 100);
-    const qty = clampInt(it.qty !== undefined ? it.qty : it.quantity, 1, 9999, 1);
+  const order = await mongoose.connection.transaction(async (session) => {
+    const items = [];
+    for (const requested of requestedItems) {
+      const doc = await Product.findOne({
+        _id: requested.productId,
+        status: 'active',
+        moderationStatus: { $in: ['approved', null] }
+      }).session(session);
+      if (!doc) throw new HttpError(409, 'A selected listing is no longer available.');
+      validateProductAvailability(doc, requested.qty);
+      if (items.length && items[0].type !== doc.type) {
+        throw new HttpError(400, 'B2B and C2C products must be placed in separate orders.');
+      }
 
-    // Real products: price and seller come from the database, not the browser.
-    const doc = isObjectId(key) ? await Product.findOne({
-      _id: key, status: 'active', moderationStatus: { $in: ['approved', null] }
-    }) : null;
-    if (doc) {
+      const reserved = await Product.findOneAndUpdate({
+        _id: doc._id,
+        status: 'active',
+        moderationStatus: { $in: ['approved', null] },
+        stock: { $gte: requested.qty }
+      }, { $inc: { stock: -requested.qty } }, { new: true, session });
+      if (!reserved) throw new HttpError(409, 'A selected listing no longer has enough stock.');
+
       const isC2C = doc.type === 'c2c';
       items.push({
-        product: doc._id, productKey: key, seller: doc.seller, type: doc.type,
-        name: doc.name, price: doc.price, qty,
+        product: doc._id, productKey: String(doc._id), seller: doc.seller, type: doc.type,
+        name: doc.name, price: doc.price, qty: requested.qty,
         commissionRate: isC2C ? C2C_COMMISSION_RATE : 0,
         commissionStatus: isC2C ? 'pending_completion' : 'not_applicable'
       });
-    } else {
-      // Static catalog items (p1, c2c-honda ...) are not in the DB yet, so the client price is used.
-      const price = Number(it.price);
-      if (!key || !Number.isFinite(price) || price < 0) throw new HttpError(400, 'An item in your order is invalid.');
-      items.push({ productKey: key, name: cleanText(it.name, 200) || 'Item', price, qty });
     }
-  }
 
-  const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
-  const shippingFee = 0; // set your delivery charges here when you have them
-  const order = await Order.create({
-    orderNumber: newOrderNumber(),
-    buyer: req.user._id,
-    items, shipping,
-    paymentMethod: method,
-    subtotal, shippingFee, total: subtotal + shippingFee,
-    note: cleanText(b.note, 1000)
+    const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+    const shippingFee = 0;
+    const [createdOrder] = await Order.create([{
+      orderNumber: newOrderNumber(),
+      buyer: req.user._id,
+      items, shipping,
+      paymentMethod: method,
+      subtotal, shippingFee, total: subtotal + shippingFee,
+      note: cleanText(b.note, 1000)
+    }], { session });
+    return createdOrder;
   });
   res.status(201).json({ order, orderId: String(order._id), orderNumber: order.orderNumber });
 }));
@@ -99,9 +108,11 @@ router.patch('/:id/status', requireAuth, asyncHandler(async (req, res) => {
   if (!order) throw new HttpError(404, 'Order not found.');
   const isSeller = order.items.some((i) => i.seller && String(i.seller) === String(req.user._id));
   if (!isSeller && req.user.role !== 'admin') throw new HttpError(403, 'You cannot update this order.');
-
   if (order.status === 'delivered' && status !== 'delivered') {
     throw new HttpError(409, 'A completed order cannot be moved back to an earlier status.');
+  }
+  if (order.status === 'cancelled' && status !== 'cancelled') {
+    throw new HttpError(409, 'A cancelled order cannot be reopened.');
   }
 
   order.status = status;
