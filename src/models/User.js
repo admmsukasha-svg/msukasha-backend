@@ -26,6 +26,7 @@ const schema = new mongoose.Schema({
       bankName: { type: String, default: '', maxlength: 100 },
       bankAccountTitle: { type: String, default: '', maxlength: 120 },
       bankAccountNumber: { type: String, default: '', maxlength: 80 },
+      iban: { type: String, default: '', maxlength: 34 },
       walletAccountTitle: { type: String, default: '', maxlength: 120 },
       walletNumber: { type: String, default: '', maxlength: 30 }
     }

@@ -42,7 +42,10 @@ app.use(cors({
   maxAge: 86400
 }));
 
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({
+  limit: '100kb',
+  verify: (req, res, buffer) => { req.rawBody = Buffer.from(buffer); }
+}));
 app.use((req, res, next) => { stripOperators(req.body); stripOperators(req.query); next(); });
 
 const limiter = (windowMs, max, message) => rateLimit({
@@ -84,6 +87,8 @@ app.use('/api/wishlist', makeListRouter(Wishlist));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/ads', require('./routes/ads'));
 app.use('/api/orders', require('./routes/orders'));
+app.use('/api/courier/webhooks', require('./routes/courier'));
+app.use('/api/cod', require('./routes/codCron'));
 app.use('/api/seller', require('./routes/seller'));
 app.use('/api/messages', require('./routes/messages'));
 app.use('/api/video-calls', require('./routes/videoCalls'));

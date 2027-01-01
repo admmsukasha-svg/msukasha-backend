@@ -313,14 +313,36 @@ router.put('/profile', requireAuth, asyncHandler(async (req, res) => {
         if (b.settings.buyer[key] !== undefined) u.settings.buyer[key] = Boolean(b.settings.buyer[key]);
       }
     }
-    if (u.role === 'seller' && b.settings.seller && typeof b.settings.seller === 'object') {
+    if (['seller', 'buyer'].includes(u.role) && b.settings.seller && typeof b.settings.seller === 'object') {
       if (!u.settings.seller) u.settings.seller = {};
       const seller = b.settings.seller;
       const method = seller.payoutMethod === undefined ? u.settings.seller.payoutMethod : String(seller.payoutMethod);
       if (!['', 'bank_transfer', 'jazzcash', 'easypaisa'].includes(method)) throw new HttpError(400, 'Invalid seller payout method.');
+      if (seller.iban !== undefined) {
+        const iban = cleanText(seller.iban, 34).replace(/\s/g, '').toUpperCase();
+        if (iban && !/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban)) throw new HttpError(400, 'Enter a valid IBAN.');
+        u.settings.seller.iban = iban;
+      }
       u.settings.seller.payoutMethod = method;
-      for (const [key, max] of Object.entries({ bankName: 100, bankAccountTitle: 120, bankAccountNumber: 80, walletAccountTitle: 120, walletNumber: 30 })) {
-        if (seller[key] !== undefined) u.settings.seller[key] = cleanText(seller[key], max);
+      for (const [key, max] of Object.entries({ bankName: 100, bankAccountTitle: 120, bankAccountNumber: 80, iban: 34, walletAccountTitle: 120, walletNumber: 30 })) {
+        if (key !== 'iban' && seller[key] !== undefined) u.settings.seller[key] = cleanText(seller[key], max);
+      }
+      if (method !== 'bank_transfer') {
+        u.settings.seller.bankName = '';
+        u.settings.seller.bankAccountTitle = '';
+        u.settings.seller.bankAccountNumber = '';
+        u.settings.seller.iban = '';
+      }
+      if (!['jazzcash', 'easypaisa'].includes(method)) {
+        u.settings.seller.walletAccountTitle = '';
+        u.settings.seller.walletNumber = '';
+      }
+      const payout = u.settings.seller;
+      if (method === 'bank_transfer' && (!payout.bankName || !payout.bankAccountTitle || (!payout.iban && !payout.bankAccountNumber))) {
+        throw new HttpError(400, 'Bank payout details need a bank name, account holder, and IBAN or account number.');
+      }
+      if (['jazzcash', 'easypaisa'].includes(method) && (!payout.walletAccountTitle || !payout.walletNumber)) {
+        throw new HttpError(400, 'Mobile wallet payout details need an account holder and wallet number.');
       }
     }
   }

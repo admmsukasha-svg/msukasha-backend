@@ -10,6 +10,20 @@ function parseOrderQuantity(value) {
   return quantity;
 }
 
+function resolvePaymentMethod(type, value) {
+  const method = value === undefined || value === null || value === ''
+    ? (type === 'c2c' ? 'cod' : 'bank_transfer')
+    : String(value).toLowerCase().replace(/[\s-]/g, '_');
+  const normalized = method === 'cash_on_delivery' ? 'cod' : method;
+  if (!['cod', 'jazzcash', 'easypaisa', 'bank_transfer', 'card'].includes(normalized)) {
+    throw new HttpError(400, 'Unsupported payment method.');
+  }
+  if (normalized === 'cod' && type !== 'c2c') {
+    throw new HttpError(400, 'Cash on delivery is available for C2C orders only.');
+  }
+  return normalized;
+}
+
 function normalizeOrderItems(items) {
   if (!Array.isArray(items) || !items.length) throw new HttpError(400, 'Your order has no items.');
   if (items.length > 100) throw new HttpError(400, 'An order can contain up to 100 listings.');
@@ -42,4 +56,4 @@ function validateProductAvailability(product, quantity) {
   if (!['b2b', 'c2c'].includes(product.type)) throw new HttpError(409, 'A selected listing cannot be purchased.');
 }
 
-module.exports = { parseOrderQuantity, normalizeOrderItems, validateProductAvailability };
+module.exports = { parseOrderQuantity, resolvePaymentMethod, normalizeOrderItems, validateProductAvailability };

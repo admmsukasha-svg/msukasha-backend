@@ -3,14 +3,17 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
+const User = require('../models/User');
 const { requireAuth } = require('../middleware/auth');
-const { asyncHandler, HttpError, cleanText, isObjectId } = require('../utils/helpers');
-const { normalizeOrderItems, validateProductAvailability } = require('../utils/orderValidation');
+const { asyncHandler, HttpError, cleanText, cleanUrl, isObjectId } = require('../utils/helpers');
+const { normalizeOrderItems, resolvePaymentMethod, validateProductAvailability } = require('../utils/orderValidation');
+const { recognizeC2CCommission, reverseOrderFinancials } = require('../utils/codLedger');
+const { restoreOrderStock } = require('../utils/orderInventory');
+const { dispatch, notifyBuyer } = require('../utils/orderNotifications');
+const C2CAuditLog = require('../models/C2CAuditLog');
 
 const router = express.Router();
-const METHODS = ['cod', 'jazzcash', 'easypaisa', 'bank_transfer', 'card'];
-const STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'];
-const C2C_COMMISSION_RATE = 2;
+const STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'out_for_delivery', 'delivery_failed', 'delivered', 'returned', 'cancelled'];
 
 const newOrderNumber = () => 'MS-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
 
@@ -30,9 +33,7 @@ router.post('/', requireAuth, asyncHandler(async (req, res) => {
     throw new HttpError(400, 'Name, phone and delivery address are required.');
   }
 
-  let method = String(b.paymentMethod || 'cod').toLowerCase().replace(/[\s-]/g, '_');
-  if (method === 'cash_on_delivery') method = 'cod';
-  if (!METHODS.includes(method)) throw new HttpError(400, 'Unsupported payment method.');
+  let method;
 
   const order = await mongoose.connection.transaction(async (session) => {
     const items = [];
@@ -47,6 +48,7 @@ router.post('/', requireAuth, asyncHandler(async (req, res) => {
       if (items.length && items[0].type !== doc.type) {
         throw new HttpError(400, 'B2B and C2C products must be placed in separate orders.');
       }
+      method = resolvePaymentMethod(doc.type, b.paymentMethod);
 
       const reserved = await Product.findOneAndUpdate({
         _id: doc._id,
@@ -60,7 +62,7 @@ router.post('/', requireAuth, asyncHandler(async (req, res) => {
       items.push({
         product: doc._id, productKey: String(doc._id), seller: doc.seller, type: doc.type,
         name: doc.name, price: doc.price, qty: requested.qty,
-        commissionRate: isC2C ? C2C_COMMISSION_RATE : 0,
+        commissionRate: isC2C ? 2 : 0,
         commissionStatus: isC2C ? 'pending_completion' : 'not_applicable'
       });
     }
@@ -77,6 +79,14 @@ router.post('/', requireAuth, asyncHandler(async (req, res) => {
     }], { session });
     return createdOrder;
   });
+  dispatch(req.user.phone, `Your msukasha order ${order.orderNumber} has been placed. Payment status is pending. COD collection, when selected, is confirmed only after delivery and reconciliation.`);
+  if (method === 'cod') {
+    const sellerIds = [...new Set(order.items.filter((item) => item.seller).map((item) => String(item.seller)))];
+    User.find({ _id: { $in: sellerIds } }).select('phone').lean()
+      .then((sellers) => sellers.forEach((seller) => dispatch(seller.phone, `New C2C COD order ${order.orderNumber} is waiting for processing.`)))
+      .catch((error) => console.error('Seller order notification lookup failed:', error.message));
+    dispatch(process.env.ADMIN_NOTIFICATION_PHONE, `New C2C COD order ${order.orderNumber} requires processing.`);
+  }
   res.status(201).json({ order, orderId: String(order._id), orderNumber: order.orderNumber });
 }));
 
@@ -108,31 +118,63 @@ router.patch('/:id/status', requireAuth, asyncHandler(async (req, res) => {
   if (!order) throw new HttpError(404, 'Order not found.');
   const isSeller = order.items.some((i) => i.seller && String(i.seller) === String(req.user._id));
   if (!isSeller && req.user.role !== 'admin') throw new HttpError(403, 'You cannot update this order.');
-  if (order.status === 'delivered' && status !== 'delivered') {
-    throw new HttpError(409, 'A completed order cannot be moved back to an earlier status.');
+  if (order.status === 'delivered' && !['delivered', 'returned'].includes(status)) {
+    throw new HttpError(409, 'A delivered order can only be marked returned.');
   }
   if (order.status === 'cancelled' && status !== 'cancelled') {
     throw new HttpError(409, 'A cancelled order cannot be reopened.');
   }
 
-  order.status = status;
-  if (status === 'delivered' && !order.commissionRecognizedAt) {
-    let commissionTotal = 0;
-    order.items.forEach((item) => {
-      if (item.type === 'c2c' && item.seller) {
-        const lineTotal = Number((item.price * item.qty).toFixed(2));
-        item.commissionRate = C2C_COMMISSION_RATE;
-        item.commissionAmount = Number((lineTotal * C2C_COMMISSION_RATE / 100).toFixed(2));
-        item.sellerNetAmount = Number((lineTotal - item.commissionAmount).toFixed(2));
-        item.commissionStatus = 'due';
-        commissionTotal += item.commissionAmount;
-      }
-    });
-    order.c2cCommissionTotal = Number(commissionTotal.toFixed(2));
-    order.commissionRecognizedAt = new Date();
+  if (['delivered', 'returned'].includes(status) && req.user.role !== 'admin'
+    && order.items.some((item) => item.type === 'c2c')) {
+    throw new HttpError(403, 'Only an administrator can confirm C2C delivery or return status.');
   }
-  await order.save();
-  res.json({ order });
+  const isAdmin = req.user.role === 'admin';
+  if (!isAdmin && status === 'cancelled' && !['pending', 'confirmed'].includes(order.status)) {
+    throw new HttpError(409, 'Only pending or confirmed orders can be cancelled by a seller.');
+  }
+
+  await mongoose.connection.transaction(async (session) => {
+    const current = await Order.findById(order._id).session(session);
+    if (!current) throw new HttpError(404, 'Order not found.');
+    if (current.status === 'cancelled' || current.status === 'returned') {
+      throw new HttpError(409, 'This order can no longer be updated.');
+    }
+    if (current.status === 'delivered' && !['delivered', 'returned'].includes(status)) {
+      throw new HttpError(409, 'A delivered order can only be marked returned.');
+    }
+    if (!isAdmin && status === 'cancelled' && !['pending', 'confirmed'].includes(current.status)) {
+      throw new HttpError(409, 'Only pending or confirmed orders can be cancelled by a seller.');
+    }
+    if (status === 'returned') await reverseOrderFinancials(current, req.user._id, session);
+    if (status === 'cancelled') await restoreOrderStock(current, session);
+    const previousStatus = current.status;
+    current.status = status;
+    if (status === 'cancelled' && current.paymentStatus === 'pending') current.paymentStatus = 'failed';
+    if (status === 'shipped' || status === 'out_for_delivery') {
+      const shipment = req.body && req.body.shipment || {};
+      if (shipment.courier !== undefined) current.shipment.courier = cleanText(shipment.courier, 80);
+      if (shipment.trackingNumber !== undefined) current.shipment.trackingNumber = cleanText(shipment.trackingNumber, 120);
+      if (shipment.trackingUrl !== undefined) current.shipment.trackingUrl = cleanUrl(shipment.trackingUrl);
+    }
+    await current.save({ session });
+    if (current.items.some((item) => item.type === 'c2c')) {
+      await C2CAuditLog.create([{
+        eventId: crypto.randomUUID(),
+        actor: req.user._id,
+        action: 'order_status_changed',
+        entityType: 'Order',
+        entityId: String(current._id),
+        details: { from: previousStatus, to: status }
+      }], { session });
+    }
+  });
+  const updatedOrder = await Order.findById(order._id);
+  if (['shipped', 'out_for_delivery', 'delivered', 'returned', 'cancelled'].includes(status)) {
+    notifyBuyer(updatedOrder, `Order ${updatedOrder.orderNumber} status: ${status.replaceAll('_', ' ')}.`)
+      .catch((error) => console.error('Buyer order notification lookup failed:', error.message));
+  }
+  res.json({ order: updatedOrder });
 }));
 
 module.exports = router;
