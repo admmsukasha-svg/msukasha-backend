@@ -2,6 +2,7 @@ const express = require('express');
 const Product = require('../models/Product');
 const User = require('../models/User');
 const { requireAuth, requireRole } = require('../middleware/auth');
+const { initialProductStock } = require('../utils/productInventory');
 const {
   asyncHandler, HttpError, cleanText, cleanUrl, cleanImage, escapeRegex, clampInt, isObjectId
 } = require('../utils/helpers');
@@ -63,7 +64,9 @@ function buildProduct(b, partial) {
   if (b.unit !== undefined) out.unit = cleanText(b.unit, 20) || 'pc';
   const moq = b.moq !== undefined ? b.moq : b.minOrder;
   if (moq !== undefined) out.moq = clampInt(moq, 1, 1000000, 1);
-  if (b.stock !== undefined) out.stock = clampInt(b.stock, 0, 100000000, 0);
+  if (b.stock !== undefined || (!partial && b.type === 'c2c')) {
+    out.stock = initialProductStock(b.type, b.stock);
+  }
   if (b.location !== undefined) out.location = cleanText(b.location, 120);
   if (b.img !== undefined) out.img = cleanImage(b.img);
   if (b.fallback !== undefined) out.fallback = cleanImage(b.fallback);

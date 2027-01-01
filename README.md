@@ -133,4 +133,5 @@ async function renderAdvertisingAds() {
 - Orders accept only active database-backed seller listings; submitted browser prices and names are ignored.
 - Order quantities are validated against the product's stock and B2B minimum order quantity. Inventory is reserved atomically with order creation.
 - After a cancellation, the seller must adjust available stock from the seller dashboard; no inventory is silently restored.
+- New C2C single-item classifieds default to one available unit when the seller does not provide stock; an explicit zero remains out of stock.
 - B2B and C2C products must be checked out as separate orders because they use different marketplace pricing rules.
