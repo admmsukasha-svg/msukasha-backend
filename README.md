@@ -74,7 +74,7 @@ placeholders. Prices are always read on the server, never from the browser.
 | Cart / Wishlist | POST `/api/cart/sync`, GET `/api/cart/:uid`, same for `/api/wishlist` |
 | Products | GET/POST `/api/products`, GET `/api/products/my`, GET/PUT/DELETE `/api/products/:id` |
 | C2C ads | POST/GET `/api/ads`, GET `/api/ads/my` |
-| Orders | POST `/api/orders`, GET `/api/orders/my`, GET `/api/orders/seller`, PATCH `/api/orders/:id/status` |
+| Orders | POST `/api/orders` (authenticated, database-priced active listings, MOQ/stock checked), GET `/api/orders/my`, GET `/api/orders/seller`, PATCH `/api/orders/:id/status` |
 | Seller | GET `/api/seller/stats` |
 | Messages | POST `/api/messages`, GET `/api/messages/:conversationId` |
 | Forms | POST `/api/contact`, `/api/job-application`, `/api/verification`, `/api/partner`, `/api/book-call` |
@@ -130,5 +130,7 @@ async function renderAdvertisingAds() {
 - Rate limits are in memory, so on Vercel they apply per server instance. Use Upstash/Redis for strict limits.
 - Impression/click counters are public and can be inflated. Do not bill advertisers on these numbers yet.
 - Card numbers are never stored. The "card" method on orders needs a real gateway before it can take money.
-- Static catalog items (p1, c2c-honda...) are not in the database, so order prices for them come from the browser.
-  Move the catalog into the `products` collection to make prices trusted.
+- Orders accept only active database-backed seller listings; submitted browser prices and names are ignored.
+- Order quantities are validated against the product's stock and B2B minimum order quantity. Inventory is reserved atomically with order creation.
+- After a cancellation, the seller must adjust available stock from the seller dashboard; no inventory is silently restored.
+- B2B and C2C products must be checked out as separate orders because they use different marketplace pricing rules.

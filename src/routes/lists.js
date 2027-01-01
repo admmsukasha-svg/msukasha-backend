@@ -10,7 +10,10 @@ function cleanItems(items) {
     price: Number.isFinite(Number(i && i.price)) ? Number(i.price) : 0,
     qty: clampInt(i && i.qty, 1, 9999, 1),
     type: cleanText(i && i.type, 10),
-    img: cleanText(i && i.img, 300)
+    img: cleanText(i && i.img, 300),
+    unit: cleanText(i && i.unit, 20),
+    moq: clampInt(i && i.moq, 1, 1000000, 1),
+    stock: clampInt(i && i.stock, 0, 100000000, 0)
   })).filter((i) => i.id);
 }
 
