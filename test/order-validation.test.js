@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   parseOrderQuantity,
+  resolvePaymentMethod,
   normalizeOrderItems,
   validateProductAvailability
 } = require('../src/utils/orderValidation');
@@ -13,6 +14,13 @@ test('accepts positive whole-number quantities and rejects invalid values', () =
   for (const value of ['', 0, -1, 1.5, true, '10000', 'invalid']) {
     assert.throws(() => parseOrderQuantity(value), (error) => error.status === 400);
   }
+});
+
+test('allows COD for C2C only and defaults B2B to a non-COD method', () => {
+  assert.equal(resolvePaymentMethod('c2c', 'cash-on-delivery'), 'cod');
+  assert.equal(resolvePaymentMethod('c2c'), 'cod');
+  assert.equal(resolvePaymentMethod('b2b'), 'bank_transfer');
+  assert.throws(() => resolvePaymentMethod('b2b', 'cod'), (error) => error.status === 400);
 });
 
 test('combines duplicate product entries and rejects client-only catalog IDs', () => {

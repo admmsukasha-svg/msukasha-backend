@@ -75,11 +75,26 @@ placeholders. Prices are always read on the server, never from the browser.
 | Products | GET/POST `/api/products`, GET `/api/products/my`, GET/PUT/DELETE `/api/products/:id` |
 | C2C ads | POST/GET `/api/ads`, GET `/api/ads/my` |
 | Orders | POST `/api/orders` (authenticated, database-priced active listings, MOQ/stock checked), GET `/api/orders/my`, GET `/api/orders/seller`, PATCH `/api/orders/:id/status` |
-| Seller | GET `/api/seller/stats` |
+| Seller | GET `/api/seller/stats`, GET `/api/seller/wallet` |
+| C2C COD admin | GET `/api/admin/cod/dashboard`, `/orders`, `/settlements`, `/settings`, `/audit`; POST `/settlements`; PATCH order `/status` and `/reconcile`; PATCH settlement `/approve` and `/pay`; POST seller `/adjustments` |
+| Courier events | POST `/api/courier/webhooks/:provider` (HMAC-signed and duplicate-protected) |
+| Scheduled settlements | GET `/api/cod/weekly-settlements` (Vercel Cron; `CRON_SECRET` required) |
 | Messages | POST `/api/messages`, GET `/api/messages/:conversationId` |
 | Forms | POST `/api/contact`, `/api/job-application`, `/api/verification`, `/api/partner`, `/api/book-call` |
 | Business ads | POST/GET `/api/business-ads`, GET `/active`, `/my`, `/:id`, PUT/DELETE `/:id`, POST `/:id/payment`, `/:id/impression`, `/:id/click` |
 | Admin | GET `/api/admin/business-ads`, PATCH `.../:id/approve`, `.../:id/reject`, `.../:id/payment`, PUT `.../:id`, plus `/products`, `/products/:id/approve`, `/products/:id/reject`, `/ads`, `/submissions`, `/users` |
+
+### C2C COD commission and settlements
+
+- COD is accepted only for C2C orders. The checkout hides COD for B2B orders, and `POST /api/orders` rejects B2B COD even if a client bypasses the page. Other existing payment choices remain available.
+- C2C COD orders remain financially pending until an administrator confirms delivery and reconciles collection. Commission is calculated from product line amounts only, using the configured C2C rate (default 2%); shipping is excluded.
+- Reconciliation writes unique seller wallet credits and commission deductions in the same MongoDB transaction. Repeating reconciliation is rejected. Returns create append-only seller/commission reversals; unpaid statements are cancelled and released.
+- New MongoDB collections hold wallet transactions, settlements, C2C settings, courier webhook event IDs, and C2C audit entries. Existing order and user documents remain compatible; no destructive migration is required.
+- Sellers save their payout method and bank/mobile-wallet details in `Pages/seller-wallet.html`. Those details are returned only to the authenticated account owner and owner-authorized admin settlement endpoints.
+- The Vercel Cron creates pending settlement statements on the configured weekly, biweekly, or monthly cycle; it never marks a payout paid. Set `CRON_SECRET` in Vercel and configure the scheduled endpoint. The administrator must approve the statement and record an actual payment reference or proof URL before wallet balances are updated.
+- When a courier is configured in C2C COD settings, signed webhook events can be sent to `/api/courier/webhooks/:provider`. Configure a separate `COURIER_WEBHOOK_SECRET_<PROVIDER>` value. Send `X-Courier-Signature: sha256=<HMAC-SHA256 of raw JSON body>` and an `X-Courier-Event-ID` (or JSON `eventId`), `trackingNumber`, and supported `status`. Duplicate provider/event IDs are ignored. A webhook can mark courier collection as reported, but it does not prove that the courier transferred funds to msukasha; admin reconciliation is still required.
+- No Leopards, PostEx, or Trax booking/tracking API credentials or transfer confirmation integrations are configured in this repository. Shipment booking and proof of funds received remain manual until a real provider integration is added. CSV exports are Excel-compatible; the admin page can also use browser Print / Save as PDF.
+- Order/seller/admin notifications use the existing WATI integration when configured. Set `ADMIN_NOTIFICATION_PHONE` for new COD order alerts.
 
 ### Product review
 
