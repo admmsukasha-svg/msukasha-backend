@@ -9,7 +9,10 @@ const schema = new mongoose.Schema({
   phone: { type: String, default: '', maxlength: 30 },
   data: { type: mongoose.Schema.Types.Mixed, default: {} },
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  status: { type: String, enum: ['new', 'in_progress', 'done'], default: 'new' }
+  status: { type: String, enum: ['new', 'in_progress', 'approved', 'rejected', 'done'], default: 'new', index: true },
+  adminNotes: { type: String, default: '', maxlength: 2000 },
+  reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  reviewedAt: { type: Date, default: null }
 }, { timestamps: true });
 
 applyJSON(schema);
