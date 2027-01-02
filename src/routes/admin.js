@@ -703,10 +703,60 @@ router.get('/ads', asyncHandler(async (req, res) => {
   }));
 });
 
+/* ---------------- Partnership applications ---------------- */
+// Owner-only: complete partnership enquiry register with search and status management.
+router.get('/partnerships', requireOwner, asyncHandler(async (req, res) => {
+  const q = { type: 'partner' };
+  const status = String(req.query.status || '');
+  if (['new', 'in_progress', 'approved', 'rejected', 'done'].includes(status)) q.status = status;
+  if (req.query.q) {
+    const rx = new RegExp(escapeRegex(String(req.query.q).slice(0, 100)), 'i');
+    q.$or = [{ name: rx }, { email: rx }, { phone: rx }, { 'data.company': rx }, { 'data.contact': rx }, { 'data.type': rx }];
+  }
+  const [submissions, counts] = await Promise.all([
+    Submission.find(q).sort({ createdAt: -1 }).limit(1000)
+      .populate('user', 'name email role')
+      .populate('reviewedBy', 'name email')
+      .lean(),
+    Submission.aggregate([
+      { $match: { type: 'partner' } },
+      { $group: { _id: '$status', count: { $sum: 1 } } }
+    ])
+  ]);
+  const totals = { all: 0, new: 0, in_progress: 0, approved: 0, rejected: 0, done: 0 };
+  counts.forEach((row) => { totals[row._id] = row.count; totals.all += row.count; });
+  res.json({ submissions, totals });
+}));
+
+router.patch('/partnerships/:id', requireOwner, asyncHandler(async (req, res) => {
+  if (!isObjectId(req.params.id)) throw new HttpError(404, 'Partnership application not found.');
+  const submission = await Submission.findOne({ _id: req.params.id, type: 'partner' });
+  if (!submission) throw new HttpError(404, 'Partnership application not found.');
+  const b = req.body || {};
+  if (b.status !== undefined) {
+    if (!['new', 'in_progress', 'approved', 'rejected', 'done'].includes(String(b.status))) {
+      throw new HttpError(400, 'Invalid partnership status.');
+    }
+    submission.status = String(b.status);
+    submission.reviewedBy = req.user._id;
+    submission.reviewedAt = new Date();
+  }
+  if (b.adminNotes !== undefined) submission.adminNotes = cleanText(b.adminNotes, 2000);
+  await submission.save();
+  await submission.populate('reviewedBy', 'name email');
+  res.json({ submission });
+}));
+
 /* ---------------- Form submissions and users ---------------- */
 
 router.get('/submissions', asyncHandler(async (req, res) => {
-  const q = req.query.type ? { type: String(req.query.type) } : {};
+  if (String(req.query.type || '') === 'partner') {
+    const ownerEmail = String(process.env.OWNER_EMAIL || 'majid@msukasha.com').trim().toLowerCase();
+    if (String(req.user.email || '').trim().toLowerCase() !== ownerEmail) {
+      throw new HttpError(403, 'Partnership records are restricted to the site owner.');
+    }
+  }
+  const q = req.query.type ? { type: String(req.query.type) } : { type: { $ne: 'partner' } };
   res.json({ submissions: await Submission.find(q).sort({ createdAt: -1 }).limit(500) });
 }));
 
@@ -715,3 +765,4 @@ router.get('/users', asyncHandler(async (req, res) => {
 }));
 
 module.exports = router;
+
